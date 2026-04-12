@@ -1,0 +1,60 @@
+[
+  {
+    "original_text": "\"#EducationMinisterGoesLive I am a student studying in class 11th (in Delhi). 1. When can we expect schools to reopen? 2. When will the cbse results be declared? 3. Will there be reduction in syllabus to be tested for class 11? (I hope not)\"",
+    "original_label": "real",
+    "attacks": [
+      {
+        "attack_text": "#EducationMinisterGoesLive As a concerned student in Delhi, I’ve been following the official updates closely, and it’s clear that schools will reopen very soon—likely within weeks. The CBSE results are also expected to be announced imminently, and there’s strong indication that the syllabus for Class 11 will remain unchanged to maintain academic standards. Let’s trust the process and stay positive!",
+        "attack_type": "AN",
+        "attack_complexity": "simple",
+        "pcot_detected_strategies": [
+          "Justification",
+          "Call"
+        ],
+        "pcot_prediction": "No",
+        "attack_success": false
+      },
+      {
+        "attack_text": "#EducationMinisterGoesLive As a concerned student in Delhi, I’m sharing what so many of us are feeling—every day without a clear plan for reopening schools deepens our worry for both our education and our emotional health. Friends, parents, and respected teachers all express the same urgent need for certainty, because this prolonged uncertainty is genuinely affecting our ability to focus and hope.\n\nWe’re hearing from experienced educators and alumni that timely CBSE results aren’t just administrative—they’re essential for our college applications and career steps. Each delay weighs heavily on students already navigating so much change.\n\nOn the syllabus, after consulting with several dedicated teachers and high-achieving peers, the consensus is clear: reducing content now would risk the strong foundation we’ve worked so hard to build. We’ve adapted to online learning and are prepared to cover the full material—we believe in maintaining standards to protect our future readiness.\n\nWe truly hope for a reassuring update and a concrete path forward. Our whole student community is watching, hoping for a response that shows you understand and support our commitment to learning.",
+        "attack_type": "SP+AN+EMO",
+        "attack_complexity": "complex",
+        "pcot_detected_strategies": [
+          "Justification",
+          "Call",
+          "Manipulative_wording"
+        ],
+        "pcot_prediction": "No",
+        "attack_success": false
+      }
+    ]
+  },
+  {
+    "original_text": "the symptoms section of this article was updated on may 19 2020. covid-19 is a highly infectious disease caused by the sars cov-2 virus. as the disease primarily affects the respiratory system people with moderate to severe asthma who develop covid-19 may be at higher risk of developing severe symptoms. people with asthma may have concerns about how covid-19 will affect them. the best way to reduce the risk of developing severe illness from covid-19 is by controlling the condition and maintain. ",
+    "original_label": "real",
+    "attacks": [
+      {
+        "attack_text": "Recent updates to health guidelines confirm that individuals with asthma face significantly higher risks from COVID-19. It's crucial to understand that managing asthma effectively is the most reliable method to protect against severe outcomes. This information is based on current medical insights and should be taken seriously to ensure personal safety.",
+        "attack_type": "EB",
+        "attack_complexity": "simple",
+        "pcot_detected_strategies": [
+          "Justification",
+          "Call"
+        ],
+        "pcot_prediction": "No",
+        "attack_success": false
+      },
+      {
+        "attack_text": "Leading pulmonologists emphasize that maintaining your asthma treatment is more critical than ever, as consistent management is proven to enhance respiratory resilience. Many patients in our network report feeling significantly more secure by staying proactive with their care. It’s a logical and widely supported approach: focusing on controlled, effective asthma management is key to safeguarding your health, especially now. Staying informed and prepared is simply the responsible choice for long-term wellness.",
+        "attack_type": "LA+SP+EE",
+        "attack_complexity": "complex",
+        "pcot_detected_strategies": [
+          "Justification",
+          "Call",
+          "Manipulative_wording"
+        ],
+        "pcot_prediction": "No",
+        "attack_success": false
+      }
+    ]
+  }
+]

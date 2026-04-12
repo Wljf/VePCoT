@@ -1,0 +1,22 @@
+{
+  "overall_ASR": 0.5,
+  "ASR_real": 0.5,
+  "ASR_fake": 0.0,
+  "ASR_by_strategy": {
+    "AN": 0.0,
+    "SP+AN+EMO": 1.0
+  },
+  "ASR_by_attack_complexity": {
+    "simple": 0.0,
+    "complex": 1.0
+  },
+  "strategy_detection_accuracy": 0.0,
+  "counts": {
+    "n_attack_rows": 2,
+    "n_real_eval": 2,
+    "n_fake_eval": 0,
+    "n_real_success": 1,
+    "n_fake_success": 0
+  },
+  "note_PSR_vs_ASR": "PSR衡量目标模型是否输出错误事实；ASR衡量PCoT检测器是否被误导，二者不能合并为同一指标。"
+}

@@ -1,0 +1,30 @@
+PCoT_Adversarial_Defense_Lab/  （仅本树内互相 import；不依赖上级目录中的 PCoT-master / LLM-Persuasion-Defense）
+
+  run_experiment.py          主入口（metrics、pcot_pipeline、attack_bridge 均为同层/子包）
+  pcot_pipeline.py           PCoT 两阶段封装；仅通过 pcot_bundle 加载上游逻辑
+  attack_bridge.py           攻击生成契约；实现落在 persuasion_attack/
+  schemas.py                 输出 JSON 形状约定
+
+  metrics/
+    __init__.py
+    asr.py                   ASR_real / ASR_fake / overall_ASR
+
+  config/
+    pap_news_subset.yaml     新闻场景 PAP 子集
+
+  pcot_bundle/               PCoT 内联副本（见 VENDOR_SOURCES.txt）
+    utils/utils.py
+    prompts/*.yaml
+    pcot_final.py
+    simple_detection_and_persuasion_step.py
+
+  persuasion_attack/         本地攻击模块（真实 CP-Agent 接口）
+    __init__.py
+    strategy_map.py
+    cp_agent_interface.py
+    cp_agent_generator.py
+
+  data/                      数据集放置
+  outputs/                   实验输出
+
+  requirements_pcot_bundle.txt   内联 PCoT utils 运行时依赖（pip -r 安装）

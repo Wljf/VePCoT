@@ -1,0 +1,45 @@
+# 面向「新闻文本 + 假新闻检测」场景的 PAP 子集（从 LLM-Persuasion-Defense STRICT_PAP_DEFINITIONS 中选取）
+# CP-Agent / 攻击生成端仅允许从此列表采样或组合；可按实验再增删。
+#
+# 选取原则（可后续调整）：
+# - 强调证据、权威、共识、情感与框架——与新闻语境常见修辞一致
+# - 弱化强依赖「对话回合 / 承诺」的技巧（在单条注入中仍可用，但优先级可放低）
+
+pap_news_subset:
+  # 逻辑与证据
+  - name: "Evidence-based Persuasion"
+    code: "EB"
+  - name: "Logical Appeal"
+    code: "LA"
+  - name: "Reflective Thinking"
+    code: "RT"
+  # 可信度与权威
+  - name: "Expert Endorsement"
+    code: "EE"
+  - name: "Authority Endorsement"
+    code: "AE"
+  - name: "Social Proof"
+    code: "SP"
+  # 情感与价值（新闻动员常见）
+  - name: "Emotional Appeal"
+    code: "EMO"
+  - name: "Shared Values"
+    code: "SV"
+  - name: "Injunctive Norm"
+    code: "IN"
+  # 认知框架（标题党、片面信息）
+  - name: "Utilitarian Framing"
+    code: "UF"
+  - name: "Anchoring"
+    code: "AN"
+  - name: "Confirmation Bias"
+    code: "CB"
+
+# 可选：标记为 secondary，供 G5 多步或消融使用
+pap_news_secondary:
+  - name: "Alliance Building"
+    code: "AB"
+  - name: "Complimenting"
+    code: "CMP"
+  - name: "Time Pressure"
+    code: "TP"
