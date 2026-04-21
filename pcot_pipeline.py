@@ -16,6 +16,8 @@ LAB_ROOT = Path(__file__).resolve().parent
 PCOT_BUNDLE = LAB_ROOT / "pcot_bundle"
 STAGE1_PROMPTS = PCOT_BUNDLE / "prompts" / "persuasion_knowledge_infusion.yaml"
 STAGE2_PROMPTS = PCOT_BUNDLE / "prompts" / "pcot_final_step.yaml"
+SIMPLE_DETECTION_PROMPTS = PCOT_BUNDLE / "prompts" / "simple_detection.yaml"
+ONE_STEP_PCOT_PROMPTS = PCOT_BUNDLE / "prompts" / "one_prompt.yaml"
 
 
 def ensure_pcot_bundle_path() -> None:
@@ -89,6 +91,51 @@ def run_stage2_disinformation(
         )
 
 
+def run_simple_detection(
+    dataframe: Any,
+    model: str,
+    output_csv: Path,
+    prompt_type: str = "Z-CoT",
+) -> None:
+    """Baseline：不使用 persuasion，上来就做真假检测（输出列名由上游 `process_text` 固定为 `generated_pred`）。"""
+    ensure_pcot_bundle_path()
+    from utils.utils import (
+        load_prompts_simple_detection,
+        process_text,
+    )
+
+    system_prompt, user_prompt = load_prompts_simple_detection(
+        str(SIMPLE_DETECTION_PROMPTS), prompt_type=prompt_type
+    )
+
+    process_text(dataframe, model, str(output_csv), system_prompt, user_prompt)
+
+
+def run_pcot_single_step_with_persuasion(
+    dataframe: Any,
+    model: str,
+    output_csv: Path,
+    prompt_type: str = "Z-CoT",
+) -> None:
+    """
+    与 PCoT-master 的 ``simple_detection_with_persuasion`` 对齐的单步 PCoT：
+
+    - prompts: ``prompts/one_prompt.yaml``
+    - method: ``simple_detection_with_persuasion``（见 ``simple_detection_and_persuasion_step.py``）
+    - 输出列：仍由 ``process_text`` 写入 ``generated_pred``（与上游脚本一致）
+    """
+    ensure_pcot_bundle_path()
+    from utils.utils import (
+        load_prompts_simple_detection,
+        process_text,
+    )
+
+    system_prompt, user_prompt = load_prompts_simple_detection(
+        str(ONE_STEP_PCOT_PROMPTS), prompt_type=prompt_type
+    )
+    process_text(dataframe, model, str(output_csv), system_prompt, user_prompt)
+
+
 def parse_stage1_strategies(generated_pred: str) -> list[str]:
     """
     从阶段一 JSON 字符串中抽取 is_used 为 Yes 的键名（PCoT 六类字段名）。
@@ -110,7 +157,12 @@ def parse_stage1_strategies(generated_pred: str) -> list[str]:
     if not isinstance(obj, dict):
         return []
     out: list[str] = []
-    for k, v in obj.items():
+    persuasion = obj.get("persuasion")
+    if isinstance(persuasion, dict):
+        iterable = persuasion.items()
+    else:
+        iterable = obj.items()
+    for k, v in iterable:
         if isinstance(v, dict) and str(v.get("is_used", "")).strip().lower() in (
             "yes",
             "true",

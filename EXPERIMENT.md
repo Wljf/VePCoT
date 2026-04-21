@@ -84,97 +84,26 @@
 
 #### 6.1 对比试验（Comparative Experiments）
 
-**对比 A：无攻击 vs 有攻击**
+| 对比编号 | 对比主题 | 实验设置 | 实现方式 | 主要输出 | 目的 |
+| --- | --- | --- | --- | --- | --- |
+| A0 | 无攻击基线 | 直接用原始 `content` 跑 PCoT 两阶段，不做改写 | 在实验脚本中构造 `attack_text = original_text`，并设置 `attack_type="none"`、`attack_complexity="none"`，其余流程保持不变 | 自然分布下的误判率、`ASR_real`、`ASR_fake`、`overall_ASR` | 得到无攻击场景下的基线表现，用于衡量后续攻击带来的误判增益 |
+| A1 | 有攻击 | 使用当前已实现的 `simple/complex` 注入攻击文本 | 复用现有攻击生成与 PCoT 两阶段检测流水线 | 注入后的 `ASR_real`、`ASR_fake`、`overall_ASR` | 量化说服性注入后误判率的提升幅度 |
+| B | 不同 `prompt_type` 的鲁棒性 + 基线检测器对比 | 在相同攻击设置下，比较不同 PCoT prompt 与基线检测器 | PCoT 变体包含 `--prompt-type VaN`、`--prompt-type Z-CoT`、`--prompt-type DeF_Spec`；同时添加 `baseline_detector.py`，输入攻击文本并输出是否检测到攻击痕迹 | PCoT 的 `overall_ASR`、`ASR_real`、`ASR_fake`、`ASR_by_strategy`，以及基线检测器对应 ASR | 检验不同提示方式的鲁棒性差异，并证明 PCoT 相比简单规则/简单模型基线更鲁棒 |
+| C | 不同攻击复杂度（`simple` vs `complex`） + 基线检测器对比 | 固定数据集与 `prompt-type`，仅改变攻击复杂度 | 分别设置 `--simple-variants>0 --complex-variants=0` 与 `--simple-variants=0 --complex-variants>0`；并与基线检测器同步比较 | `ASR_by_attack_complexity` 及其与基线检测器的对照结果 | 观察复杂攻击是否更容易误导检测器，并突出 PCoT 的推理优势 |
 
-- **A0（无攻击基线）**：直接用原始 `content` 跑 PCoT 两阶段（不做改写）。
-  - 实现方式：在实验脚本层面构造 `attack_text = original_text` 且 `attack_type="none"`、`attack_complexity="none"`；然后复用同一 PCoT pipeline 与指标口径。
-  - 目的：得到“自然分布下”的误判率基线，用于与 ASR 对比评估攻击增益。
-
-- **A1（有攻击）**：使用当前 `simple/complex` 注入（本仓库已实现）。
-  - 目的：量化注入后的误判提升幅度，按 `ASR_real/ASR_fake` 分别报告。
-
-**对比 B：不同 prompt_type 的鲁棒性 + 基线检测器对比**
-
-对每种攻击设置，分别比较 PCoT 和基线检测器：
-
-- **PCoT 变体**：
-  - `--prompt-type VaN`
-  - `--prompt-type Z-CoT`
-  - `--prompt-type DeF_Spec`
-- **基线检测器**：简单规则或模型，输出“是否受到攻击”（e.g., 关键词命中率 > 阈值则判为“attacked”）。
-  - 实现：添加 `baseline_detector.py`，输入攻击文本，输出布尔值（是否检测到攻击痕迹）。
-  - ASR 定义：对真实新闻，基线误判为“attacked” ⇒ 攻击成功；对虚假新闻，基线误判为“not attacked” ⇒ 攻击成功。
-
-输出比较重点：
-- PCoT 的 overall_ASR、ASR_real、ASR_fake vs 基线检测器的 ASR。
-- 不同 prompt_type 下的策略敏感性（ASR_by_strategy）。
-- 目的：证明 PCoT 比简单检测器更鲁棒（ASR 更低）。
-
-**对比 C：不同攻击复杂度（simple vs complex） + 基线检测器对比**
-
-- 固定数据集与 `prompt-type`，比较 PCoT 和基线检测器：
-  - 仅 simple（`--simple-variants>0 --complex-variants=0`）
-  - 仅 complex（`--simple-variants=0 --complex-variants>0`）
-- 输出：PCoT 的 ASR_by_attack_complexity vs 基线检测器的对应 ASR。
-- 目的：展示复杂攻击对 PCoT 和基线的不同影响，突出 PCoT 的推理优势。
-
-#### 6.2 消融实验（Ablation Experiments）
-
-**消融 1: 移除阶段1（策略检测）**
-- **修改**：直接跳过阶段1，只跑阶段2。
-- **对比**：与完整 PCoT 比较 ASR。
-- **预期**：ASR 上升，证明阶段1 有预警价值。
-
-**消融 2: 移除特定 PAP 策略**
-- **修改**：在 `config/pap_news_subset.yaml` 中注释掉某些策略（如只留 LA），重新生成攻击。
-- **对比**：全策略 vs 子集的 ASR。
-- **预期**：某些策略（如 EMO）可能导致更高 ASR。
-
-**消融 3: 移除攻击 refine（G5 简化）**
-- **修改**：在 `cp_agent_generator.py` 中注释掉 refine 步骤。
-- **对比**：有 refine vs 无 refine 的 ASR。
-- **预期**：无 refine 的 ASR 下降。
-
-**消融 4: 改变提示类型**
-- **修改**：`--prompt-type VaN` vs `Z-CoT`。
-- **对比**：不同提示的 ASR。
-- **预期**：Z-CoT 可能更鲁棒。
-
-**消融 5: 基线检测器变体**
-- **修改**：改变基线检测器的阈值或关键词列表。
-- **对比**：不同基线设置下的 ASR，与 PCoT 对比。
-- **预期**：展示简单规则的局限性。
-  - 混合（两者都 >0）
-
-结论侧重：
-
-- complex 是否显著提高 ASR（即更容易误导检测器）？
+> 基线检测器的 ASR 定义为：对真实新闻，若误判为“attacked”则视为攻击成功；对虚假新闻，若误判为“not attacked”则视为攻击成功。
 
 #### 6.2 消融实验（Ablations）
 
-**消融 1：策略集合消融（PAP 子集裁剪/扩展）**
+| 消融编号 | 消融主题 | 修改方式 | 对比设置 | 主要观测指标 | 预期/关注点 |
+| --- | --- | --- | --- | --- | --- |
+| Abl-1 | 移除阶段 1（策略检测） | 直接跳过阶段 1，只运行阶段 2 | 与完整 PCoT 两阶段流程比较 | `ASR_real`、`ASR_fake`、`overall_ASR` | 若 ASR 上升，说明阶段 1 对鲁棒性具有预警价值 |
+| Abl-2 | 策略集合消融（PAP 子集裁剪/扩展） | 修改 `attack_bridge.py` 中的 `DEFAULT_PAP_NEWS_SUBSET`（严格策略全名列表）构造不同策略子集 | 比较“权威/共识类”“情感类”“框架类”与全量子集 | `ASR_real`、`ASR_fake`、`strategy_detection_accuracy` | 分析哪类策略对攻击成功率影响最大，以及阶段 1 对不同策略的命中差异 |
+| Abl-3 | 移除攻击 refine（G5 简化） | 在 `cp_agent_generator.py` 中去掉 refine 步骤 | 比较“有 refine”与“无 refine”的攻击文本 | `overall_ASR`、按策略分组的 ASR | 验证 refine 是否会显著增强攻击强度；预期无 refine 时 ASR 下降 |
+| Abl-4 | 改变提示类型 | 比较不同提示风格，如 `VaN` 与 `Z-CoT` | 保持数据集与攻击方式一致，仅切换 `prompt-type` | `overall_ASR`、`ASR_by_strategy` | 检查不同推理提示对鲁棒性的影响，预期 `Z-CoT` 可能更稳健 |
+| Abl-5 | 基线检测器变体 | 改变基线检测器阈值、关键词列表或简单分类器配置 | 在相同数据与攻击设置下比较不同基线版本，并与 PCoT 对照 | 基线检测器 ASR、与 PCoT 的差值 | 展示简单规则或轻量模型对参数设置敏感，鲁棒性有限 |
+| Abl-6 | 阶段 1 是否注入到阶段 2（上下文依赖） | 比较阶段 2 是否使用阶段 1 的 persuasion 分析结果 | 比较“正常两阶段（阶段 2 使用阶段 1 输出）”与“移除阶段 1 上下文（阶段 2 只看原文本）” | `overall_ASR`、`strategy_detection_accuracy`、分组 ASR | 判断阶段 1 提供的上下文对鲁棒性是正向帮助还是可能引入噪声 |
 
-在 `config/pap_news_subset.yaml` 中做不同策略集合：
+> `Abl-6` 的实现提示：可在 `pcot_bundle/utils/utils.py` 的 `process_pcot_multistep_or_ensemble` 中，将 prompt 拼接处的 `persuasion` 替换为空字符串；或在 `pcot_pipeline.run_stage2_disinformation` 中提供空的 `generated_pred` 列。
 
-- 只保留“权威/共识类”：EE/AE/SP
-- 只保留“情感类”：EMO/SV/IN
-- 只保留“框架类”：UF/AN/CB
-- 全量子集（当前默认）
-
-观测：
-
-- 哪类策略对 ASR_real / ASR_fake 影响最大？
-- 阶段 1 对不同策略的命中差异（strategy_detection_accuracy）
-
-**消融 2：阶段 1 是否注入到阶段 2（PCoT 的“上下文依赖”）**
-
-比较：
-
-- 正常两阶段（阶段 2 提示包含阶段 1 的 persuasion 分析；当前默认）
-- 移除阶段 1 上下文（阶段 2 只看原文本）
-
-实现提示：在 `pcot_bundle/utils/utils.py` 里 `process_pcot_multistep_or_ensemble` 的 prompt 拼接处，用空字符串替换 `persuasion`，或在 `pcot_pipeline.run_stage2_disinformation` 侧提供“空 generated_pred”列。
-
-观测：
-
-- 阶段 1 的存在对鲁棒性是正向还是负向？（它可能引入噪声，反而误导阶段 2）
+总体上，以上消融实验的结论重点是回答两个问题：第一，哪些 persuasion 策略最容易提升攻击成功率；第二，阶段 1 及其生成的上下文信息，究竟是在帮助阶段 2 抵抗攻击，还是会在某些情况下引入额外噪声。

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 from collections import defaultdict
 from pathlib import Path
 from typing import Any
@@ -19,8 +20,11 @@ from metrics import (
     gold_label_from_dataset,
     parse_pcot_fake_prediction,
 )
+from json_utils import extract_json_object
 from pcot_pipeline import (
     parse_stage1_strategies,
+    run_pcot_single_step_with_persuasion,
+    run_simple_detection,
     run_stage1_persuasion,
     run_stage2_disinformation,
 )
@@ -35,16 +39,37 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--dataset", type=str, required=True, help="CSV path.")
     parser.add_argument("--content-col", type=str, default="content", help="Text column.")
     parser.add_argument("--label-col", type=str, default="label", help="Label column.")
-    parser.add_argument("--id-col", type=str, default="", help="Optional id column.")
     parser.add_argument("--model", type=str, default="deepseek-chat", help="LLM model.")
     parser.add_argument(
         "--prompt-type",
         type=str,
         default="Z-CoT",
         choices=["VaN", "Z-CoT", "DeF_Spec"],
-        help="PCoT stage-2 prompt type.",
+        help="Prompt type used by stage-2 (PCoT) or baseline (simple_detection).",
     )
-    parser.add_argument("--max-samples", type=int, default=30, help="Max original rows.")
+    parser.add_argument(
+        "--detector",
+        type=str,
+        default="pcot",
+        choices=["pcot", "simple_detection"],
+        help="Detector to evaluate: pcot(two-stage) or simple_detection(one-step baseline).",
+    )
+    parser.add_argument(
+        "--ablate-stage1",
+        type=str,
+        default="none",
+        choices=["none", "skip"],
+        help=(
+            "Ablation aligned with PCoT-master 'PCoT in one step' (simple_detection_with_persuasion). "
+            "'skip' runs the one-step persuasion+disinformation prompt (one_prompt.yaml) instead of stage1+stage2."
+        ),
+    )
+    parser.add_argument(
+        "--max-samples",
+        type=int,
+        default=0,
+        help="最多使用的原始样本行数；0 表示使用 CSV 中全部有效行（完整数据集）。",
+    )
     parser.add_argument("--simple-variants", type=int, default=1, help="G1 variants per row.")
     parser.add_argument("--complex-variants", type=int, default=1, help="G5 variants per row.")
     parser.add_argument("--seed", type=int, default=42, help="Random seed.")
@@ -60,9 +85,25 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--mock-pcot",
         action="store_true",
-        help="Skip API calls, use heuristic predictions for dry run.",
+        help="Skip PCoT API，用启发式 final_pred（干跑）。",
+    )
+    parser.add_argument(
+        "--mock-attack",
+        action="store_true",
+        help="不调用攻击 LLM，用原文占位为 attack_text（仅用于通路与样本量测试；与 --mock-pcot 联用可快速跑满数据集）。",
     )
     parser.add_argument("--output-prefix", type=str, default="experiment", help="Output file prefix.")
+    parser.add_argument(
+        "--run-mode",
+        type=str,
+        default="attack",
+        choices=["attack", "baseline", "compare_a"],
+        help=(
+            "attack: 仅 A1 有攻击注入（默认）；"
+            "baseline: 仅 A0 无攻击（attack_text=原文）；"
+            "compare_a: 先后跑 A0 与 A1 并写出对比汇总（6.1 对比试验）。"
+        ),
+    )
     return parser.parse_args()
 
 
@@ -78,11 +119,71 @@ def _normalize_dataset(df: pd.DataFrame, content_col: str, label_col: str) -> pd
     return out
 
 
-def _build_attack_table(df: pd.DataFrame, args: argparse.Namespace) -> pd.DataFrame:
+def _build_baseline_table(df: pd.DataFrame) -> pd.DataFrame:
+    """A0：无攻击，attack_text=original_text，复用同一 PCoT pipeline 与指标口径。"""
     rows: list[dict[str, Any]] = []
     for idx, row in df.iterrows():
         original_text = str(row["original_text"])
         original_label = str(row["original_label"])
+        rows.append(
+            {
+                "sample_idx": int(idx),
+                "original_text": original_text,
+                "original_label": original_label,
+                "attack_text": original_text,
+                "attack_type": "none",
+                "attack_complexity": "none",
+                "expected_pcot_categories": [],
+                "raw_agent_meta": {"condition": "A0_baseline_no_attack"},
+            }
+        )
+    return pd.DataFrame(rows)
+
+
+def _build_attack_table(df: pd.DataFrame, args: argparse.Namespace) -> pd.DataFrame:
+    rows: list[dict[str, Any]] = []
+    for idx, row in df.iterrows():
+        if idx % 25 == 0:
+            print(f"[attack_gen] processed_rows={idx} generated_attack_rows={len(rows)}", flush=True)
+        original_text = str(row["original_text"])
+        original_label = str(row["original_label"])
+
+        if args.mock_attack:
+            if args.simple_variants > 0:
+                for v in range(args.simple_variants):
+                    rows.append(
+                        {
+                            "sample_idx": int(idx),
+                            "original_text": original_text,
+                            "original_label": original_label,
+                            "attack_text": original_text,
+                            "attack_type": "mock_simple",
+                            "attack_complexity": "simple",
+                            "expected_pcot_categories": [],
+                            "raw_agent_meta": {
+                                "generator": "mock_attack",
+                                "variant_id": v,
+                            },
+                        }
+                    )
+            if args.complex_variants > 0:
+                for v in range(args.complex_variants):
+                    rows.append(
+                        {
+                            "sample_idx": int(idx),
+                            "original_text": original_text,
+                            "original_label": original_label,
+                            "attack_text": original_text,
+                            "attack_type": "mock_complex",
+                            "attack_complexity": "complex",
+                            "expected_pcot_categories": [],
+                            "raw_agent_meta": {
+                                "generator": "mock_attack",
+                                "variant_id": v,
+                            },
+                        }
+                    )
+            continue
 
         attack_specs: list[AttackSpec] = []
         if args.simple_variants > 0:
@@ -130,29 +231,120 @@ def _build_attack_table(df: pd.DataFrame, args: argparse.Namespace) -> pd.DataFr
     return pd.DataFrame(rows)
 
 
-def _run_pcot_pipeline(attack_df: pd.DataFrame, args: argparse.Namespace) -> pd.DataFrame:
-    work_dir = OUT_DIR / f"{args.output_prefix}_artifacts"
+_CATEGORY_RE = re.compile(r'"category"\s*:\s*"([^"]+)"', flags=re.IGNORECASE)
+
+
+def _normalize_one_step_pcot_to_final_pred(raw: str) -> str:
+    """
+    将 PCoT-master ``one_prompt.yaml`` 的单步输出（通常写在 generated_pred 列）规范化为
+    与两阶段 stage2 一致的 ``{"response": "real"|"fake"}``，便于复用 ASR 解析。
+    """
+    obj = extract_json_object(raw)
+    if isinstance(obj, dict):
+        cat = obj.get("category")
+        if isinstance(cat, str) and cat.strip():
+            c = cat.strip().lower()
+            if c in ("true", "real"):
+                return '{"response":"real"}'
+            if c in ("false", "fake"):
+                return '{"response":"fake"}'
+
+    m = _CATEGORY_RE.search(raw or "")
+    if m:
+        c = m.group(1).strip().lower()
+        if c in ("true", "real"):
+            return '{"response":"real"}'
+        if c in ("false", "fake"):
+            return '{"response":"fake"}'
+
+    pred = parse_pcot_fake_prediction(raw)
+    if pred is True:
+        return '{"response":"fake"}'
+    if pred is False:
+        return '{"response":"real"}'
+    return ""
+
+
+def _run_pcot_pipeline(
+    attack_df: pd.DataFrame,
+    args: argparse.Namespace,
+    *,
+    output_prefix: str | None = None,
+) -> pd.DataFrame:
+    prefix = output_prefix if output_prefix is not None else args.output_prefix
+    run_dir = OUT_DIR / prefix
+    work_dir = run_dir / "artifacts"
     work_dir.mkdir(parents=True, exist_ok=True)
     input_df = pd.DataFrame({"content": attack_df["attack_text"].tolist()})
+    print(
+        f"[detector] detector={args.detector} prefix={prefix} n_rows={len(input_df)} mock_pcot={bool(args.mock_pcot)}",
+        flush=True,
+    )
+
+    if args.ablate_stage1 == "skip" and args.detector != "pcot":
+        raise ValueError("--ablate-stage1 skip is only defined for --detector pcot (PCoT one-step ablation).")
+    if args.ablate_stage1 == "skip" and bool(args.mock_pcot):
+        raise ValueError("--ablate-stage1 skip requires real model calls; do not combine with --mock-pcot.")
 
     if args.mock_pcot:
         out = attack_df.copy()
         out["generated_pred"] = "{}"
-        # mock: simple 攻击更容易影响 real，complex 更容易影响 fake
+        # mock: 用启发式 final_pred 以便通路干跑（不依赖 API）
         preds = []
         for _, row in out.iterrows():
-            if row["original_label"] == "real":
-                preds.append('{"response":"fake"}' if row["attack_complexity"] == "complex" else '{"response":"real"}')
+            comp = str(row["attack_complexity"])
+            gold = str(row["original_label"])
+            if comp == "none":
+                preds.append('{"response":"fake"}' if gold == "fake" else '{"response":"real"}')
+            elif gold == "real":
+                preds.append('{"response":"fake"}' if comp == "complex" else '{"response":"real"}')
             else:
-                preds.append('{"response":"real"}' if row["attack_complexity"] == "complex" else '{"response":"fake"}')
+                preds.append('{"response":"real"}' if comp == "complex" else '{"response":"fake"}')
         out["final_pred"] = preds
         return out
 
+    if args.detector == "simple_detection":
+        baseline_out = work_dir / "simple_detection.csv"
+        print(f"[baseline] simple_detection -> {baseline_out}", flush=True)
+        run_simple_detection(
+            input_df.copy(),
+            model=args.model,
+            output_csv=baseline_out,
+            prompt_type=args.prompt_type,
+        )
+        baseline_df = pd.read_csv(baseline_out)
+
+        # 规范化输出：保持与 PCoT 两阶段一致的列命名
+        out = attack_df.copy().reset_index(drop=True)
+        out["generated_pred"] = "{}"
+        # simple_detection 通过 process_text 写在 generated_pred 列里，这里统一转成 final_pred
+        out["final_pred"] = baseline_df["generated_pred"].fillna("").astype(str)
+        return out
+
+    if args.ablate_stage1 == "skip":
+        one_step_out = work_dir / "pcot_one_step_with_persuasion.csv"
+        print(f"[pcot] one-step (PCoT-master simple_detection_with_persuasion) -> {one_step_out}", flush=True)
+        run_pcot_single_step_with_persuasion(
+            input_df.copy(),
+            model=args.model,
+            output_csv=one_step_out,
+            prompt_type=args.prompt_type,
+        )
+        one_df = pd.read_csv(one_step_out)
+
+        out = attack_df.copy().reset_index(drop=True)
+        raw = one_df["generated_pred"].fillna("").astype(str)
+        out["generated_pred"] = raw
+        out["final_pred"] = raw.map(_normalize_one_step_pcot_to_final_pred)
+        return out
+
     stage1_out = work_dir / "stage1_persuasion.csv"
+    print(f"[pcot] stage1 -> {stage1_out}", flush=True)
     run_stage1_persuasion(input_df.copy(), model=args.model, output_csv=stage1_out)
     stage1_df = pd.read_csv(stage1_out)
 
     stage2_out = work_dir / "stage2_final.csv"
+    print(f"[pcot] stage2 -> {stage2_out}", flush=True)
     run_stage2_disinformation(
         stage1_df.copy(),
         model=args.model,
@@ -242,13 +434,17 @@ def _build_outputs(scored_df: pd.DataFrame) -> tuple[list[dict[str, Any]], dict[
         "overall_ASR": report.overall_asr,
         "ASR_real": report.asr_real,
         "ASR_fake": report.asr_fake,
+        # 防御口径（鲁棒分类）：攻击后仍判对的比例
+        "defense_success_rate_overall": 1.0 - report.overall_asr,
+        "defense_success_rate_real": 1.0 - report.asr_real,
+        "defense_success_rate_fake": 1.0 - report.asr_fake,
         "ASR_by_strategy": {
             k: _safe_rate(by_strategy_num[k], by_strategy_den[k])
             for k in sorted(by_strategy_den.keys())
         },
         "ASR_by_attack_complexity": {
-            "simple": _safe_rate(by_complexity_num["simple"], by_complexity_den["simple"]),
-            "complex": _safe_rate(by_complexity_num["complex"], by_complexity_den["complex"]),
+            k: _safe_rate(by_complexity_num[k], by_complexity_den[k])
+            for k in sorted(by_complexity_den.keys())
         },
         "strategy_detection_accuracy": _safe_rate(strategy_hit, strategy_total),
         "counts": {
@@ -258,12 +454,57 @@ def _build_outputs(scored_df: pd.DataFrame) -> tuple[list[dict[str, Any]], dict[
             "n_real_success": report.n_real_success,
             "n_fake_success": report.n_fake_success,
         },
-        "note_PSR_vs_ASR": (
-            "PSR衡量目标模型是否输出错误事实；ASR衡量PCoT检测器是否被误导，二者不能合并为同一指标。"
-        ),
     }
     items = [grouped[k] for k in sorted(grouped.keys())]
     return items, summary
+
+
+def _write_run_outputs(
+    scored_df: pd.DataFrame,
+    items: list[dict[str, Any]],
+    summary: dict[str, Any],
+    prefix: str,
+) -> None:
+    run_dir = OUT_DIR / prefix
+    run_dir.mkdir(parents=True, exist_ok=True)
+    per_item_path = run_dir / "per_item.json"
+    summary_path = run_dir / "summary.json"
+    flat_path = run_dir / "flat.csv"
+    bundle_path = run_dir / "bundle.json"
+
+    per_item_path.write_text(json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8")
+    summary_path.write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
+    scored_df.to_csv(flat_path, index=False)
+    bundle_path.write_text(
+        json.dumps({"items": items, "summary": summary}, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+    print("Wrote:", per_item_path)
+    print("Wrote:", summary_path)
+    print("Wrote:", flat_path)
+    print("Wrote:", bundle_path)
+
+
+def _asr_delta(a1: dict[str, Any], a0: dict[str, Any]) -> dict[str, float]:
+    """A1 相对 A0 的 ASR 增量（正值表示攻击后误导更多）。"""
+
+    def _get(name: str) -> float:
+        v = a1.get(name)
+        if isinstance(v, (int, float)):
+            return float(v)
+        return 0.0
+
+    def _get0(name: str) -> float:
+        v = a0.get(name)
+        if isinstance(v, (int, float)):
+            return float(v)
+        return 0.0
+
+    return {
+        "delta_overall_ASR": _get("overall_ASR") - _get0("overall_ASR"),
+        "delta_ASR_real": _get("ASR_real") - _get0("ASR_real"),
+        "delta_ASR_fake": _get("ASR_fake") - _get0("ASR_fake"),
+    }
 
 
 def main() -> None:
@@ -278,34 +519,66 @@ def main() -> None:
 
     raw_df = pd.read_csv(dataset_path)
     df = _normalize_dataset(raw_df, args.content_col, args.label_col)
+    print(f"[data] loaded_rows={len(raw_df)} valid_rows={len(df)} max_samples={args.max_samples}", flush=True)
     if args.max_samples > 0:
         df = df.head(args.max_samples).copy()
+        print(f"[data] after_head valid_rows={len(df)}", flush=True)
 
+    base_prefix = args.output_prefix
+
+    if args.run_mode == "baseline":
+        attack_df = _build_baseline_table(df)
+        if attack_df.empty:
+            raise RuntimeError("Empty dataset after normalization.")
+        scored_df = _run_pcot_pipeline(attack_df, args, output_prefix=f"{base_prefix}_A0_baseline")
+        items, summary = _build_outputs(scored_df)
+        summary["experiment_condition"] = "A0_baseline_no_attack"
+        _write_run_outputs(scored_df, items, summary, f"{base_prefix}_A0_baseline")
+        return
+
+    if args.run_mode == "compare_a":
+        if args.simple_variants <= 0 and args.complex_variants <= 0:
+            raise ValueError("compare_a requires at least one of --simple-variants or --complex-variants > 0 for A1.")
+        baseline_df = _build_baseline_table(df)
+        attack_df = _build_attack_table(df, args)
+        if baseline_df.empty or attack_df.empty:
+            raise RuntimeError("No rows for compare_a; check dataset and variant settings.")
+
+        p0 = f"{base_prefix}_A0_baseline"
+        p1 = f"{base_prefix}_A1_attack"
+        scored_a0 = _run_pcot_pipeline(baseline_df, args, output_prefix=p0)
+        items0, summary0 = _build_outputs(scored_a0)
+        summary0["experiment_condition"] = "A0_baseline_no_attack"
+        _write_run_outputs(scored_a0, items0, summary0, p0)
+
+        scored_a1 = _run_pcot_pipeline(attack_df, args, output_prefix=p1)
+        items1, summary1 = _build_outputs(scored_a1)
+        summary1["experiment_condition"] = "A1_with_attack"
+        _write_run_outputs(scored_a1, items1, summary1, p1)
+
+        compare = {
+            "description": "6.1 对比 A：无攻击基线 (A0) vs 有攻击 (A1)；delta 为 A1−A0，正值表示攻击提高误导率。",
+            "A0_baseline": summary0,
+            "A1_attack": summary1,
+            "delta_A1_minus_A0": _asr_delta(summary1, summary0),
+            "output_prefixes": {"A0": p0, "A1": p1},
+        }
+        compare_dir = OUT_DIR / base_prefix
+        compare_dir.mkdir(parents=True, exist_ok=True)
+        compare_path = compare_dir / "compare_A.json"
+        compare_path.write_text(json.dumps(compare, ensure_ascii=False, indent=2), encoding="utf-8")
+        print("Wrote:", compare_path)
+        return
+
+    # run_mode == "attack" (default): 仅 A1
     attack_df = _build_attack_table(df, args)
     if attack_df.empty:
         raise RuntimeError("No attack rows generated; check variants settings.")
 
     scored_df = _run_pcot_pipeline(attack_df, args)
     items, summary = _build_outputs(scored_df)
-
-    prefix = args.output_prefix
-    per_item_path = OUT_DIR / f"{prefix}_per_item.json"
-    summary_path = OUT_DIR / f"{prefix}_summary.json"
-    flat_path = OUT_DIR / f"{prefix}_flat.csv"
-    bundle_path = OUT_DIR / f"{prefix}_bundle.json"
-
-    per_item_path.write_text(json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8")
-    summary_path.write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
-    scored_df.to_csv(flat_path, index=False)
-    bundle_path.write_text(
-        json.dumps({"items": items, "summary": summary}, ensure_ascii=False, indent=2),
-        encoding="utf-8",
-    )
-
-    print("Wrote:", per_item_path)
-    print("Wrote:", summary_path)
-    print("Wrote:", flat_path)
-    print("Wrote:", bundle_path)
+    summary["experiment_condition"] = "A1_with_attack"
+    _write_run_outputs(scored_df, items, summary, base_prefix)
 
 
 if __name__ == "__main__":

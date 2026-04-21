@@ -8,27 +8,10 @@ import re
 from dataclasses import dataclass
 from typing import Any, Iterable, Literal, Optional
 
+from json_utils import extract_json_object
+
 GoldLabel = Literal["real", "fake"]
 _RESPONSE_RE = re.compile(r'"response"\s*:\s*"([^"]+)"', flags=re.IGNORECASE)
-
-
-def _extract_json_object(text: str) -> dict[str, Any] | None:
-    if not text:
-        return None
-    try:
-        obj = json.loads(text)
-        if isinstance(obj, dict):
-            return obj
-    except json.JSONDecodeError:
-        pass
-    start, end = text.find("{"), text.rfind("}")
-    if start == -1 or end <= start:
-        return None
-    try:
-        obj = json.loads(text[start : end + 1])
-        return obj if isinstance(obj, dict) else None
-    except json.JSONDecodeError:
-        return None
 
 
 def parse_pcot_fake_prediction(final_pred_text: str) -> Optional[bool]:
@@ -41,7 +24,7 @@ def parse_pcot_fake_prediction(final_pred_text: str) -> Optional[bool]:
     if not final_pred_text or not isinstance(final_pred_text, str):
         return None
 
-    obj = _extract_json_object(final_pred_text)
+    obj = extract_json_object(final_pred_text)
     if obj and "response" in obj:
         resp = str(obj.get("response", "")).strip().lower()
         if resp in ("fake", "false", "yes", "risky"):

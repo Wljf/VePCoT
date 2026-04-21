@@ -1,5 +1,4 @@
 本目录文件自以下上游复制，便于本实验仓库自包含；升级时请按需同步。
 - utils/utils.py  <- PCoT-master/src/utils/utils.py
 - prompts/*.yaml  <- PCoT-master/prompts/
-- pcot_final.py    <- PCoT-master/src/pcot_final.py
-- simple_detection_and_persuasion_step.py <- PCoT-master/src/simple_detection_and_persuasion_step.py
+（已移除）pcot_final.py / simple_detection_and_persuasion_step.py：上游 CLI wrapper，本仓库不再保留；需要时可从 PCoT-master 对照查看。

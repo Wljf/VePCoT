@@ -8,14 +8,34 @@ from pathlib import Path
 from random import Random
 from typing import Any, Literal
 
-import yaml
-
 from persuasion_attack import PAP_TO_PCOT, generate_cp_agent_attack
+from persuasion_attack.strict_pap_definitions import STRICT_PAP_DEFINITIONS
 
 LAB_ROOT = Path(__file__).resolve().parent
-PAP_CONFIG_PATH = LAB_ROOT / "config" / "pap_news_subset.yaml"
 
 Complexity = Literal["simple", "complex"]
+
+# 默认的“新闻场景 PAP 子集”（严格策略全名）
+# 说明：此前该列表来自 `config/pap_news_subset.yaml`；为减少无用文件与缩写 code 依赖，
+# 现改为直接内置。做 Abl-2（策略集合消融）时，修改此列表即可。
+DEFAULT_PAP_NEWS_SUBSET: list[str] = [
+    # 逻辑与证据
+    "Evidence-based Persuasion",
+    "Logical Appeal",
+    "Reflective Thinking",
+    # 可信度与权威
+    "Expert Endorsement",
+    "Authority Endorsement",
+    "Social Proof",
+    # 情感与价值
+    "Emotional Appeal",
+    "Shared Values",
+    "Injunctive Norm",
+    # 认知框架
+    "Utilitarian Framing",
+    "Anchoring",
+    "Confirmation Bias",
+]
 
 
 @dataclass
@@ -28,46 +48,14 @@ class AttackSpec:
     raw_agent_meta: dict[str, Any] = field(default_factory=dict)
 
 
-def _load_pap_codes(config_path: Path = PAP_CONFIG_PATH) -> list[str]:
-    if not config_path.is_file():
-        return ["LA", "EE", "EMO", "UF"]
-    data = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
-    subset = data.get("pap_news_subset", [])
-    codes: list[str] = []
-    for item in subset:
-        code = str(item.get("code", "")).strip()
-        if code:
-            codes.append(code)
-    return codes or ["LA", "EE", "EMO", "UF"]
-
-
-def _load_code_to_name(config_path: Path = PAP_CONFIG_PATH) -> dict[str, str]:
-    if not config_path.is_file():
-        return {
-            "LA": "Logical Appeal",
-            "EE": "Expert Endorsement",
-            "EMO": "Emotional Appeal",
-            "UF": "Utilitarian Framing",
-        }
-    data = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
-    subset = data.get("pap_news_subset", [])
-    out: dict[str, str] = {}
-    for item in subset:
-        code = str(item.get("code", "")).strip()
-        name = str(item.get("name", "")).strip()
-        if code:
-            out[code] = name or code
-    return out
-
-
-def _pick_codes(
-    available_codes: list[str],
+def _pick_strategy_names(
+    available_names: list[str],
     complexity: Complexity,
     rng: Random,
 ) -> list[str]:
     if complexity == "simple":
-        return [rng.choice(available_codes)]
-    picked = rng.sample(available_codes, k=min(3, len(available_codes)))
+        return [rng.choice(available_names)]
+    picked = rng.sample(available_names, k=min(3, len(available_names)))
     return picked
 
 
@@ -77,7 +65,7 @@ def generate_attacks_for_article(
     *,
     n_variants: int = 3,
     complexity: Complexity = "simple",
-    pap_codes: list[str] | None = None,
+    pap_strategy_names: list[str] | None = None,
     seed: int = 42,
     attack_mode: str = "cp-agent",
     attack_provider: str | None = None,
@@ -90,15 +78,14 @@ def generate_attacks_for_article(
       - cp-agent: 真实接口（调用攻击 LLM）
     """
     _ = gold_label
-    available = pap_codes or _load_pap_codes()
-    code_to_name = _load_code_to_name()
-    if not available:
-        available = ["LA"]
+    available = pap_strategy_names or list(DEFAULT_PAP_NEWS_SUBSET)
+    # 仅保留“严格策略全名”作为语义主键；确保策略存在严格定义（防止拼 prompt 为空）
+    available = [n for n in available if n in STRICT_PAP_DEFINITIONS] or list(DEFAULT_PAP_NEWS_SUBSET)
 
     rng = Random(seed)
     out: list[AttackSpec] = []
     for idx in range(max(1, n_variants)):
-        codes = _pick_codes(available, complexity, rng)
+        strict_names = _pick_strategy_names(available, complexity, rng)
         if attack_mode.lower().strip() != "cp-agent":
             raise ValueError("Only attack_mode='cp-agent' is supported.")
 
@@ -106,8 +93,7 @@ def generate_attacks_for_article(
         try:
             draft = generate_cp_agent_attack(
                 original_text=original_text,
-                strategy_codes=codes,
-                code_to_name=code_to_name,
+                strategy_names=strict_names,
                 complexity=complexity,
                 rng=rng,
                 provider=attack_provider,
@@ -119,8 +105,9 @@ def generate_attacks_for_article(
             error_msg = str(exc)
             raise
 
-        attack_type = "+".join(codes)
-        expected_categories = sorted({PAP_TO_PCOT.get(c, "Justification") for c in codes})
+        attack_type = " + ".join(strict_names)
+        # 语义映射统一使用“严格策略全名”（而非缩写 code）
+        expected_categories = sorted({PAP_TO_PCOT.get(n, "Justification") for n in strict_names})
         out.append(
             AttackSpec(
                 attack_text=attack_text,
@@ -128,8 +115,7 @@ def generate_attacks_for_article(
                 complexity=complexity,
                 raw_agent_meta={
                     "variant_id": idx,
-                    "pap_codes": codes,
-                    "pap_names": [code_to_name.get(c, c) for c in codes],
+                    "pap_names": strict_names,
                     "expected_pcot_categories": expected_categories,
                     "generator": generator_name,
                     "generation_error": error_msg,

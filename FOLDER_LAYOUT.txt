@@ -10,13 +10,12 @@ PCoT_Adversarial_Defense_Lab/  （仅本树内互相 import；不依赖上级目
     asr.py                   ASR_real / ASR_fake / overall_ASR
 
   config/
-    pap_news_subset.yaml     新闻场景 PAP 子集
+    (unused)                 预留配置目录（当前策略子集在 attack_bridge.py 内置）
 
   pcot_bundle/               PCoT 内联副本（见 VENDOR_SOURCES.txt）
     utils/utils.py
     prompts/*.yaml
-    pcot_final.py
-    simple_detection_and_persuasion_step.py
+    (cli_wrappers_removed)   上游 CLI 脚本已移除（本仓库直接通过 pcot_pipeline 调用 utils）
 
   persuasion_attack/         本地攻击模块（真实 CP-Agent 接口）
     __init__.py
