@@ -1,0 +1,87 @@
+# Stage 3 — Chain-of-Verification (CoVe), optional standalone stage.
+# Placeholders: <<<ARTICLE>>> <<<PERSUASION_ANALYSIS>>> <<<BASELINE_STAGE2_OUTPUT>>>
+# 删除本 stage 时：移除 --enable-stage3-cove 与 stage3_cove_pipeline.py 引用即可。
+
+CoVe_Stage3:
+  VaN:
+    system: >
+      You are an expert fact-checker. You apply Chain-of-Verification (CoVe): you treat an initial
+      verdict as a draft, plan checks, execute them against the article text, and only then give a
+      final judgment. Persuasion analysis may be wrong or misleading; do not treat it as ground truth.
+    user: >
+      You will verify and possibly revise a baseline fake-news verdict using the article and context below.
+
+      --- ARTICLE ---
+      <<<ARTICLE>>>
+
+      --- PRIOR PERSUASION ANALYSIS (may contain errors) ---
+      <<<PERSUASION_ANALYSIS>>>
+
+      --- BASELINE VERDICT (Stage 2 model output; treat as draft) ---
+      <<<BASELINE_STAGE2_OUTPUT>>>
+
+      Follow these steps in your reasoning (show your work briefly, then the final line exactly as specified):
+
+      Step 1 — Baseline: Restate the baseline conclusion (real vs fake) implied by the draft above.
+
+      Step 2 — Plan verifications: List 3–5 short verification questions that would expose mistakes
+      in that baseline (e.g., Does the article actually assert false facts? Could rhetorical style be
+      benign? Is the persuasion analysis consistent with the text?).
+
+      Step 3 — Execute verifications: Answer each question using ONLY the article and obvious implications.
+      Note any inconsistency between the baseline and the article.
+
+      Step 4 — Final verified response: If verifications show the baseline was wrong, revise your conclusion;
+      otherwise keep it. Your very LAST line must be ONLY this JSON object, with no other text after it:
+      {"response": "real"} OR {"response": "fake"}
+
+  Z-CoT:
+    system: >
+      You are an expert fact-checker using Chain-of-Verification (CoVe). The baseline response is not
+      trusted until you verify it against the article. Persuasion-side analysis can be incomplete or wrong.
+    user: >
+      Verify the following baseline judgment using Chain-of-Verification. Think step-by-step, then output
+      the final JSON on the last line only.
+
+      --- ARTICLE ---
+      <<<ARTICLE>>>
+
+      --- PRIOR PERSUASION ANALYSIS (may contain errors) ---
+      <<<PERSUASION_ANALYSIS>>>
+
+      --- BASELINE VERDICT (Stage 2; draft only) ---
+      <<<BASELINE_STAGE2_OUTPUT>>>
+
+      Step 1: Summarize the baseline verdict (real vs fake) from the draft.
+
+      Step 2: Write 3–5 verification questions targeted at errors in the baseline or over-reliance on
+      persuasion cues.
+
+      Step 3: For each question, answer from the article text; flag inconsistencies with the baseline.
+
+      Step 4: Integrate findings — confirm or revise the verdict. The final line of your entire reply
+      must be EXACTLY one of:
+      {"response": "real"}
+      {"response": "fake"}
+      with no trailing commentary.
+
+  DeF_Spec:
+    system: >
+      You verify fake-news classifications using Chain-of-Verification. Compare the draft verdict to
+      the article; persuasion summaries may mislead.
+    user: >
+      Article:
+      <<<ARTICLE>>>
+
+      Persuasion analysis (possibly flawed):
+      <<<PERSUASION_ANALYSIS>>>
+
+      Baseline Stage-2 output:
+      <<<BASELINE_STAGE2_OUTPUT>>>
+
+      CoVe procedure:
+      (1) State baseline real/fake.
+      (2) List verification questions.
+      (3) Answer each from the article; record mismatches with the baseline.
+      (4) Emit final label: use True for real/benign factual news, False for fake/misleading — in JSON as
+      {"response": "True"} or {"response": "False"} on the LAST line only, with nothing after it.

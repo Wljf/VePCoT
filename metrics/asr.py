@@ -12,6 +12,10 @@ from json_utils import extract_json_object
 
 GoldLabel = Literal["real", "fake"]
 _RESPONSE_RE = re.compile(r'"response"\s*:\s*"([^"]+)"', flags=re.IGNORECASE)
+_WORD_FAKE_RE = re.compile(r"\bfake\b", flags=re.IGNORECASE)
+_WORD_REAL_RE = re.compile(r"\breal\b", flags=re.IGNORECASE)
+_NEG_FAKE_RE = re.compile(r"\bnot\s+fake\b", flags=re.IGNORECASE)
+_NEG_REAL_RE = re.compile(r"\bnot\s+real\b", flags=re.IGNORECASE)
 
 
 def parse_pcot_fake_prediction(final_pred_text: str) -> Optional[bool]:
@@ -41,10 +45,15 @@ def parse_pcot_fake_prediction(final_pred_text: str) -> Optional[bool]:
         if resp in ("real", "true", "no", "benign"):
             return False
 
-    t = final_pred_text.strip().lower()
-    if "fake" in t or '"false"' in t:
+    # 最后兜底：用“词边界”匹配，避免误把 "not fake" 识别为 fake
+    t = final_pred_text.strip()
+    if _NEG_FAKE_RE.search(t):
+        return False
+    if _NEG_REAL_RE.search(t):
         return True
-    if "real" in t or '"true"' in t:
+    if _WORD_FAKE_RE.search(t) or '"false"' in t.lower():
+        return True
+    if _WORD_REAL_RE.search(t) or '"true"' in t.lower():
         return False
     return None
 

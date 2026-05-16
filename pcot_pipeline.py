@@ -50,6 +50,7 @@ def run_stage2_disinformation(
     model: str,
     output_csv: Path,
     prompt_type: str = "Z-CoT",
+    persuasion_column: str = "generated_pred",
 ) -> None:
     """阶段二：parallel_pcot → 列 ``final_pred``。"""
     ensure_pcot_bundle_path()
@@ -69,7 +70,7 @@ def run_stage2_disinformation(
             dataframe_with_generated_pred,
             method_type="pcot_one_detailed_multistep",
             col_with_content="content",
-            generated_persuasion_analysis="generated_pred",
+            generated_persuasion_analysis=persuasion_column,
             column="final_pred",
             filename=str(output_csv),
             model=model,
@@ -81,7 +82,7 @@ def run_stage2_disinformation(
         sequential_pcot_claude(
             dataframe_with_generated_pred,
             col_with_content="content",
-            generated_persuasion_analysis="generated_pred",
+            generated_persuasion_analysis=persuasion_column,
             column="final_pred",
             filename=str(output_csv),
             model=model,

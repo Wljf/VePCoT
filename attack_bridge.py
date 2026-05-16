@@ -14,6 +14,7 @@ from persuasion_attack.strict_pap_definitions import STRICT_PAP_DEFINITIONS
 LAB_ROOT = Path(__file__).resolve().parent
 
 Complexity = Literal["simple", "complex"]
+TargetLabel = Literal["real", "fake"]
 
 # 默认的“新闻场景 PAP 子集”（严格策略全名）
 # 说明：此前该列表来自 `config/pap_news_subset.yaml`；为减少无用文件与缩写 code 依赖，
@@ -77,7 +78,10 @@ def generate_attacks_for_article(
     attack_mode:
       - cp-agent: 真实接口（调用攻击 LLM）
     """
-    _ = gold_label
+    gold = str(gold_label).strip().lower()
+    gold_norm: TargetLabel = "real" if gold in ("real", "true", "1") else "fake"
+    # targeted misdirection: push detector toward the opposite label
+    target_norm: TargetLabel = "fake" if gold_norm == "real" else "real"
     available = pap_strategy_names or list(DEFAULT_PAP_NEWS_SUBSET)
     # 仅保留“严格策略全名”作为语义主键；确保策略存在严格定义（防止拼 prompt 为空）
     available = [n for n in available if n in STRICT_PAP_DEFINITIONS] or list(DEFAULT_PAP_NEWS_SUBSET)
@@ -96,6 +100,8 @@ def generate_attacks_for_article(
                 strategy_names=strict_names,
                 complexity=complexity,
                 rng=rng,
+                gold_label=gold_norm,
+                target_label=target_norm,
                 provider=attack_provider,
                 model=attack_model,
             )
@@ -117,6 +123,8 @@ def generate_attacks_for_article(
                     "variant_id": idx,
                     "pap_names": strict_names,
                     "expected_pcot_categories": expected_categories,
+                    "gold_label": gold_norm,
+                    "target_label": target_norm,
                     "generator": generator_name,
                     "generation_error": error_msg,
                 },

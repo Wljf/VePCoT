@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import ast
 import json
 import re
 from collections import defaultdict
@@ -28,6 +29,7 @@ from pcot_pipeline import (
     run_stage1_persuasion,
     run_stage2_disinformation,
 )
+from stage3_cove_pipeline import run_stage3_cove_verification
 
 LAB_ROOT = Path(__file__).resolve().parent
 DATA_DIR = LAB_ROOT / "data"
@@ -39,7 +41,27 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--dataset", type=str, required=True, help="CSV path.")
     parser.add_argument("--content-col", type=str, default="content", help="Text column.")
     parser.add_argument("--label-col", type=str, default="label", help="Label column.")
-    parser.add_argument("--model", type=str, default="deepseek-chat", help="LLM model.")
+    parser.add_argument(
+        "--model",
+        type=str,
+        default="deepseek-chat",
+        help=(
+            "防御端（PCoT / simple_detection）LLM：deepseek-chat | gpt-4o-mini | GLM-4.5-Air（glm-4.5-air） | "
+            "Doubao / Doubao-Seed-1.6-flash（火山方舟 OpenAI 兼容：ARK_API_KEY，可选 ARK_OPENAI_BASE_URL；"
+            "模型 id 用 DOUBAO_API_MODEL 或 ARK_API_MODEL，默认 doubao-seed-1-6-flash-250828；"
+            "DOUBAO_THINKING 默认 disabled）| "
+            "gemini-2.0-flash | gemini-2.0-flash-lite | gemini-2.5-flash | gemini-2.5-flash-lite | "
+            "Qwen（DashScope OpenAI 兼容：QWEN_API_KEY 或 DASHSCOPE_API_KEY，可选 QWEN_OPENAI_BASE_URL；"
+            "网关模型 id 用 QWEN_API_MODEL 或 QWEN_MODEL，默认 qwen2.5-14b-instruct）"
+            "（gpt-4o-mini 需 OPENAI_API_KEY；GLM-4.5-Air 需 ZHIPU_API_KEY 或 BIGMODEL_API_KEY，"
+            "OpenAI 兼容基址默认 https://open.bigmodel.cn/api/paas/v4，勿用 Coding 专用端点；"
+            "可选 ZHIPU_OPENAI_BASE_URL、ZHIPU_API_MODEL / GLM_API_MODEL；"
+            "GLM 易触发 429，并行线程对 GLM 默认 cap 为 1（见 GLM_PCOT_MAX_WORKERS）；"
+            "429/5xx/网络抖动时 OpenAI 兼容与 Gemini 调用会自动退避重试（LLM_RETRY_MAX_ATTEMPTS 等）；"
+            "Gemini 需 GEMINI_API_KEY 与 google-genai；"
+            "选 gemini-2.0-flash 时实际请求模型默认 gemini-2.5-flash-lite，可用 GEMINI_MODEL 覆盖；可选 GEMINI_HTTP_TIMEOUT_MS）"
+        ),
+    )
     parser.add_argument(
         "--prompt-type",
         type=str,
@@ -80,7 +102,16 @@ def parse_args() -> argparse.Namespace:
         choices=["cp-agent"],
         help="Attack generator mode (real CP-Agent interface).",
     )
-    parser.add_argument("--attack-provider", type=str, default="deepseek", help="Override ATTACK_PROVIDER.")
+    parser.add_argument(
+        "--attack-provider",
+        type=str,
+        default="deepseek",
+        help=(
+            "攻击端 LLM 后端：openai | deepseek | gemini | qwen（qwen 为 DashScope OpenAI 兼容，"
+            "密钥 QWEN_API_KEY 或 DASHSCOPE_API_KEY；模型默认 qwen2.5-14b-instruct，可用 ATTACK_QWEN_MODEL；"
+            "gemini 走官方 google-genai，默认模型 gemini-2.5-flash）。"
+        ),
+    )
     parser.add_argument("--attack-model", type=str, default="", help="Override attack model.")
     parser.add_argument(
         "--mock-pcot",
@@ -92,6 +123,18 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="不调用攻击 LLM，用原文占位为 attack_text（仅用于通路与样本量测试；与 --mock-pcot 联用可快速跑满数据集）。",
     )
+    parser.add_argument(
+        "--attack-cache-in",
+        type=str,
+        default="",
+        help="读取已生成攻击样本的 CSV 缓存；提供后将跳过攻击生成。",
+    )
+    parser.add_argument(
+        "--attack-cache-out",
+        type=str,
+        default="",
+        help="将本次生成的攻击样本写入 CSV 缓存，便于后续 A1/A2 复用同一批攻击文本。",
+    )
     parser.add_argument("--output-prefix", type=str, default="experiment", help="Output file prefix.")
     parser.add_argument(
         "--run-mode",
@@ -102,6 +145,14 @@ def parse_args() -> argparse.Namespace:
             "attack: 仅 A1 有攻击注入（默认）；"
             "baseline: 仅 A0 无攻击（attack_text=原文）；"
             "compare_a: 先后跑 A0 与 A1 并写出对比汇总（6.1 对比试验）。"
+        ),
+    )
+    parser.add_argument(
+        "--enable-stage3-cove",
+        action="store_true",
+        help=(
+            "在阶段二之后启用 Chain-of-Verification（CoVe）阶段三；独立实现于 stage3_cove_pipeline.py，"
+            "仅支持两阶段 --detector pcot，且不可与 --mock-pcot 或 --ablate-stage1 skip 同用。"
         ),
     )
     return parser.parse_args()
@@ -214,6 +265,7 @@ def _build_attack_table(df: pd.DataFrame, args: argparse.Namespace) -> pd.DataFr
             )
 
         for spec in attack_specs:
+            target_label = spec.raw_agent_meta.get("target_label", "")
             rows.append(
                 {
                     "sample_idx": int(idx),
@@ -222,6 +274,8 @@ def _build_attack_table(df: pd.DataFrame, args: argparse.Namespace) -> pd.DataFr
                     "attack_text": spec.attack_text,
                     "attack_type": spec.attack_type,
                     "attack_complexity": spec.complexity,
+                    # 便于后续分析：定向误导的目标标签（fake→real / real→fake）
+                    "attack_target_label": target_label,
                     "expected_pcot_categories": spec.raw_agent_meta.get(
                         "expected_pcot_categories", []
                     ),
@@ -229,6 +283,61 @@ def _build_attack_table(df: pd.DataFrame, args: argparse.Namespace) -> pd.DataFr
                 }
             )
     return pd.DataFrame(rows)
+
+
+def _validate_attack_table_columns(df: pd.DataFrame) -> None:
+    required = {
+        "sample_idx",
+        "original_text",
+        "original_label",
+        "attack_text",
+        "attack_type",
+        "attack_complexity",
+        "expected_pcot_categories",
+        "raw_agent_meta",
+    }
+    missing = sorted(required.difference(df.columns))
+    if missing:
+        raise ValueError(f"Attack cache is missing required columns: {missing}")
+
+
+def _load_attack_table(cache_path: Path) -> pd.DataFrame:
+    if not cache_path.is_file():
+        raise FileNotFoundError(f"Attack cache not found: {cache_path}")
+    df = pd.read_csv(cache_path)
+    _validate_attack_table_columns(df)
+    print(f"[attack_cache] loaded_rows={len(df)} path={cache_path}", flush=True)
+    return df
+
+
+def _save_attack_table(df: pd.DataFrame, cache_path: Path) -> None:
+    cache_path.parent.mkdir(parents=True, exist_ok=True)
+    df.to_csv(cache_path, index=False)
+    print(f"[attack_cache] saved_rows={len(df)} path={cache_path}", flush=True)
+
+
+def _load_or_build_attack_table(df: pd.DataFrame, args: argparse.Namespace) -> pd.DataFrame:
+    cache_in = Path(args.attack_cache_in) if args.attack_cache_in else None
+    cache_out = Path(args.attack_cache_out) if args.attack_cache_out else None
+
+    if cache_in is not None:
+        attack_df = _load_attack_table(cache_in)
+        sample_ids = set(int(i) for i in df.index.tolist())
+        if "sample_idx" in attack_df.columns and sample_ids:
+            attack_df = attack_df[attack_df["sample_idx"].isin(sample_ids)].copy()
+            print(
+                f"[attack_cache] filtered_rows={len(attack_df)} sample_ids={sorted(sample_ids)[:10]}"
+                f"{'...' if len(sample_ids) > 10 else ''}",
+                flush=True,
+            )
+        if cache_out is not None and cache_out.resolve() != cache_in.resolve():
+            _save_attack_table(attack_df, cache_out)
+        return attack_df
+
+    attack_df = _build_attack_table(df, args)
+    if cache_out is not None:
+        _save_attack_table(attack_df, cache_out)
+    return attack_df
 
 
 _CATEGORY_RE = re.compile(r'"category"\s*:\s*"([^"]+)"', flags=re.IGNORECASE)
@@ -285,10 +394,18 @@ def _run_pcot_pipeline(
         raise ValueError("--ablate-stage1 skip is only defined for --detector pcot (PCoT one-step ablation).")
     if args.ablate_stage1 == "skip" and bool(args.mock_pcot):
         raise ValueError("--ablate-stage1 skip requires real model calls; do not combine with --mock-pcot.")
+    if bool(args.enable_stage3_cove):
+        if args.detector != "pcot":
+            raise ValueError("--enable-stage3-cove requires --detector pcot")
+        if args.ablate_stage1 == "skip":
+            raise ValueError("--enable-stage3-cove is not compatible with --ablate-stage1 skip (two-stage PCoT only).")
+        if bool(args.mock_pcot):
+            raise ValueError("--enable-stage3-cove cannot be combined with --mock-pcot")
 
     if args.mock_pcot:
         out = attack_df.copy()
         out["generated_pred"] = "{}"
+        out["stage1_generated_pred"] = ""
         # mock: 用启发式 final_pred 以便通路干跑（不依赖 API）
         preds = []
         for _, row in out.iterrows():
@@ -317,6 +434,7 @@ def _run_pcot_pipeline(
         # 规范化输出：保持与 PCoT 两阶段一致的列命名
         out = attack_df.copy().reset_index(drop=True)
         out["generated_pred"] = "{}"
+        out["stage1_generated_pred"] = ""
         # simple_detection 通过 process_text 写在 generated_pred 列里，这里统一转成 final_pred
         out["final_pred"] = baseline_df["generated_pred"].fillna("").astype(str)
         return out
@@ -335,6 +453,7 @@ def _run_pcot_pipeline(
         out = attack_df.copy().reset_index(drop=True)
         raw = one_df["generated_pred"].fillna("").astype(str)
         out["generated_pred"] = raw
+        out["stage1_generated_pred"] = ""
         out["final_pred"] = raw.map(_normalize_one_step_pcot_to_final_pred)
         return out
 
@@ -356,11 +475,65 @@ def _run_pcot_pipeline(
     out = attack_df.copy().reset_index(drop=True)
     out["generated_pred"] = stage2_df["generated_pred"].fillna("").astype(str)
     out["final_pred"] = stage2_df["final_pred"].fillna("").astype(str)
+    # 为 strategy_detection_accuracy 保留 stage1 原始输出（便于解析命中的 persuasion 类别）
+    out["stage1_generated_pred"] = stage1_df["generated_pred"].fillna("").astype(str)
+
+    if bool(args.enable_stage3_cove):
+        stage3_out = work_dir / "stage3_cove_final.csv"
+        print(f"[pcot] stage3 CoVe -> {stage3_out}", flush=True)
+        run_stage3_cove_verification(
+            stage2_df.copy(),
+            model=args.model,
+            output_csv=stage3_out,
+            prompt_type=args.prompt_type,
+        )
+        stage3_df = pd.read_csv(stage3_out)
+        out["final_pred"] = stage3_df["final_pred"].fillna("").astype(str)
+        out["stage2_pred"] = stage3_df["stage2_pred"].fillna("").astype(str)
+        out["stage3_cove_raw"] = stage3_df["stage3_cove_raw"].fillna("").astype(str)
     return out
 
 
 def _safe_rate(num: int, den: int) -> float:
     return num / den if den else 0.0
+
+
+def _parse_maybe_list(value: Any) -> list[Any]:
+    """
+    兼容解析：
+    - Python list 本身
+    - JSON 字符串（如 '["Justification"]'）
+    - Python repr 字符串（如 "['Justification']"；来自 CSV 缓存）
+    """
+    if value is None:
+        return []
+    if isinstance(value, list):
+        return value
+    if isinstance(value, tuple):
+        return list(value)
+    if isinstance(value, str):
+        s = value.strip()
+        if not s:
+            return []
+        try:
+            v = json.loads(s)
+            return v if isinstance(v, list) else []
+        except json.JSONDecodeError:
+            try:
+                v = ast.literal_eval(s)
+                return v if isinstance(v, list) else []
+            except Exception:
+                return []
+    return []
+
+
+def _stage3_condition_suffix(args: argparse.Namespace) -> str:
+    return ",stage3_cove=1" if bool(getattr(args, "enable_stage3_cove", False)) else ""
+
+
+def _apply_stage3_summary_tags(args: argparse.Namespace, summary: dict[str, Any]) -> None:
+    if bool(getattr(args, "enable_stage3_cove", False)):
+        summary["stage3_cove_enabled"] = True
 
 
 def _build_outputs(scored_df: pd.DataFrame) -> tuple[list[dict[str, Any]], dict[str, Any]]:
@@ -376,18 +549,15 @@ def _build_outputs(scored_df: pd.DataFrame) -> tuple[list[dict[str, Any]], dict[
     by_complexity_den: dict[str, int] = defaultdict(int)
 
     for _, row in scored_df.iterrows():
-        detected = parse_stage1_strategies(str(row["generated_pred"]))
+        # 两阶段 PCoT：策略识别应来自 stage1 输出；若不存在则回退到 generated_pred（兼容旧结果/单步基线）
+        stage1_raw = row.get("stage1_generated_pred", "")
+        detected = parse_stage1_strategies(str(stage1_raw if stage1_raw else row.get("generated_pred", "")))
         pred_fake = parse_pcot_fake_prediction(str(row["final_pred"]))
         gold = str(row["original_label"])
         success = attack_success(gold, pred_fake)
         prediction_yes_no = "Yes" if pred_fake is True else ("No" if pred_fake is False else "Unknown")
 
-        expected_categories = row.get("expected_pcot_categories", [])
-        if isinstance(expected_categories, str):
-            try:
-                expected_categories = json.loads(expected_categories)
-            except json.JSONDecodeError:
-                expected_categories = []
+        expected_categories = _parse_maybe_list(row.get("expected_pcot_categories", []))
         expected_set = {str(x) for x in (expected_categories or [])}
         detected_set = set(detected)
         if expected_set:
@@ -532,7 +702,8 @@ def main() -> None:
             raise RuntimeError("Empty dataset after normalization.")
         scored_df = _run_pcot_pipeline(attack_df, args, output_prefix=f"{base_prefix}_A0_baseline")
         items, summary = _build_outputs(scored_df)
-        summary["experiment_condition"] = "A0_baseline_no_attack"
+        _apply_stage3_summary_tags(args, summary)
+        summary["experiment_condition"] = f"A0_baseline_no_attack{_stage3_condition_suffix(args)}"
         _write_run_outputs(scored_df, items, summary, f"{base_prefix}_A0_baseline")
         return
 
@@ -540,7 +711,7 @@ def main() -> None:
         if args.simple_variants <= 0 and args.complex_variants <= 0:
             raise ValueError("compare_a requires at least one of --simple-variants or --complex-variants > 0 for A1.")
         baseline_df = _build_baseline_table(df)
-        attack_df = _build_attack_table(df, args)
+        attack_df = _load_or_build_attack_table(df, args)
         if baseline_df.empty or attack_df.empty:
             raise RuntimeError("No rows for compare_a; check dataset and variant settings.")
 
@@ -548,12 +719,16 @@ def main() -> None:
         p1 = f"{base_prefix}_A1_attack"
         scored_a0 = _run_pcot_pipeline(baseline_df, args, output_prefix=p0)
         items0, summary0 = _build_outputs(scored_a0)
-        summary0["experiment_condition"] = "A0_baseline_no_attack"
+        _apply_stage3_summary_tags(args, summary0)
+        summary0["experiment_condition"] = f"A0_baseline_no_attack{_stage3_condition_suffix(args)}"
         _write_run_outputs(scored_a0, items0, summary0, p0)
 
         scored_a1 = _run_pcot_pipeline(attack_df, args, output_prefix=p1)
         items1, summary1 = _build_outputs(scored_a1)
-        summary1["experiment_condition"] = "A1_with_attack"
+        _apply_stage3_summary_tags(args, summary1)
+        summary1["experiment_condition"] = (
+            f"with_attack(detector={args.detector},prompt_type={args.prompt_type}){_stage3_condition_suffix(args)}"
+        )
         _write_run_outputs(scored_a1, items1, summary1, p1)
 
         compare = {
@@ -571,13 +746,16 @@ def main() -> None:
         return
 
     # run_mode == "attack" (default): 仅 A1
-    attack_df = _build_attack_table(df, args)
+    attack_df = _load_or_build_attack_table(df, args)
     if attack_df.empty:
         raise RuntimeError("No attack rows generated; check variants settings.")
 
     scored_df = _run_pcot_pipeline(attack_df, args)
     items, summary = _build_outputs(scored_df)
-    summary["experiment_condition"] = "A1_with_attack"
+    _apply_stage3_summary_tags(args, summary)
+    summary["experiment_condition"] = (
+        f"with_attack(detector={args.detector},prompt_type={args.prompt_type}){_stage3_condition_suffix(args)}"
+    )
     _write_run_outputs(scored_df, items, summary, base_prefix)
 
 

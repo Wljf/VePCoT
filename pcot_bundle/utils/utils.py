@@ -1,5 +1,6 @@
 """Helper functions"""
 import os
+import random
 import time
 import yaml
 import logging
@@ -10,7 +11,7 @@ from tqdm import tqdm
 from openai import OpenAI
 from dotenv import load_dotenv
 from sklearn.metrics import f1_score
-import google.generativeai as genai
+from typing import Any, Callable, Optional
 
 # Load environment variables from .env file
 load_dotenv()
@@ -22,6 +23,316 @@ DEEPINFRA_API_KEY = os.getenv("DEEPINFRA_API_KEY")
 DEEPSEEK_API_KEY = os.getenv("DEEPSEEK_API_KEY")
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 CLAUDE_API_KEY = os.getenv("CLAUDE_API_KEY")
+# 智谱 AI 开放平台（OpenAI 兼容 /v4）：通用端点 https://open.bigmodel.cn/api/paas/v4（勿与 Coding 专用端点混用）
+ZHIPU_API_KEY = os.getenv("ZHIPU_API_KEY")
+BIGMODEL_API_KEY = os.getenv("BIGMODEL_API_KEY")
+# Qwen（阿里云 DashScope 等 OpenAI 兼容网关）：CLI 固定别名 ``Qwen``，真实模型 id 见 openai_api_model_id
+
+# Gemini Developer API（google-genai）；需 GEMINI_API_KEY。
+# ``--model gemini-2.0-flash`` 时实际请求 id 默认 ``gemini-2.5-flash-lite``；可用 GEMINI_MODEL 覆盖为其它可用 id。
+GEMINI_HTTP_TIMEOUT_MS = int(os.getenv("GEMINI_HTTP_TIMEOUT_MS", "300000"))
+_GEMINI_NATIVE_CLI_MODELS = frozenset(
+    {
+        "gemini-2.0-flash",
+        "gemini-2.0-flash-lite",
+        "gemini-2.5-flash",
+        "gemini-2.5-flash-lite",
+    }
+)
+
+# 智谱 GLM：走 OpenAI 兼容 ``chat.completions``，非 google-genai
+# CLI 可用 ``GLM-4.5-Air`` 或 ``glm-4.5-air``；请求体 model 默认规范为 ``glm-4.5-air``（见 ``openai_api_model_id``）。
+_GLM_OPENAI_CLI_MODELS = frozenset({"GLM-4.5-Air", "glm-4.5-air"})
+
+# 火山方舟豆包（OpenAI 兼容）：CLI 别名 ``Doubao`` / ``Doubao-Seed-1.6-flash``；真实模型 id 见 openai_api_model_id
+_DOUBAO_CLI_ALIASES = frozenset(
+    {
+        "Doubao",
+        "Doubao-Seed-1.6-flash",
+        "doubao-seed-1.6-flash",
+        "doubao-seed-1-6-flash",
+    }
+)
+_DEFAULT_DOUBAO_API_MODEL = "doubao-seed-1-6-flash-250828"
+
+
+def is_glm_openai_cli_model(model: str) -> bool:
+    return model in _GLM_OPENAI_CLI_MODELS
+
+
+def is_doubao_openai_cli_model(model: str) -> bool:
+    m = (model or "").strip()
+    if m in _DOUBAO_CLI_ALIASES:
+        return True
+    low = m.lower()
+    return low.startswith("doubao-seed-1-6-flash") or low.startswith("doubao-seed-1.6-flash")
+
+
+def _thread_pool_max_workers_for_model(model: str) -> int:
+    """``parallel_text_processing`` / ``parallel_pcot`` 的线程池大小。
+
+    智谱 GLM 对并发与 QPS 敏感，多线程易触发 429（速率限制 / 访问量过大）；
+    对 GLM 默认串行（``GLM_PCOT_MAX_WORKERS`` 默认 1），仍可用该变量显式放宽。
+    """
+    raw = int(os.getenv("PCOT_MAX_WORKERS", "4"))
+    raw = max(1, min(raw, 16))
+    if is_glm_openai_cli_model(model):
+        glm_cap = int(os.getenv("GLM_PCOT_MAX_WORKERS", "1"))
+        glm_cap = max(1, min(glm_cap, 16))
+        return min(raw, glm_cap)
+    return raw
+
+
+def is_gemini_native_cli_model(model: str) -> bool:
+    return model in _GEMINI_NATIVE_CLI_MODELS
+
+
+def gemini_api_model_name(cli_model: str) -> str:
+    if cli_model == "gemini-2.0-flash":
+        override = (os.getenv("GEMINI_MODEL") or "").strip()
+        return override if override else "gemini-2.5-flash-lite"
+    return cli_model
+
+
+def openai_api_model_id(cli_model: str) -> str:
+    """将 CLI 的 ``--model`` 映射为 OpenAI 兼容 ``chat.completions`` 的 ``model`` 参数。"""
+    if cli_model == "Qwen":
+        return (os.getenv("QWEN_API_MODEL") or os.getenv("QWEN_MODEL") or "qwen2.5-14b-instruct").strip()
+    if is_doubao_openai_cli_model(cli_model):
+        override = (os.getenv("DOUBAO_API_MODEL") or os.getenv("ARK_API_MODEL") or "").strip()
+        if override:
+            return override
+        if cli_model.strip() in _DOUBAO_CLI_ALIASES:
+            return _DEFAULT_DOUBAO_API_MODEL
+        return cli_model.strip()
+    if is_glm_openai_cli_model(cli_model):
+        override = (os.getenv("ZHIPU_API_MODEL") or os.getenv("GLM_API_MODEL") or "").strip()
+        if override:
+            return override
+        if cli_model.strip().lower() == "glm-4.5-air":
+            return "glm-4.5-air"
+        return cli_model
+    return cli_model
+
+
+def openai_chat_completion_kwargs(model: str) -> dict:
+    """``chat.completions.create`` 的额外参数（如豆包关闭 thinking）。"""
+    if not is_doubao_openai_cli_model(model):
+        return {}
+    thinking = (os.getenv("DOUBAO_THINKING") or os.getenv("ARK_THINKING") or "disabled").strip().lower()
+    if thinking in ("off", "false", "0", "no"):
+        thinking = "disabled"
+    elif thinking in ("on", "true", "1", "yes"):
+        thinking = "enabled"
+    return {"extra_body": {"thinking": {"type": thinking}}}
+
+
+def create_openai_chat_completion(
+    client,
+    model: str,
+    messages: list,
+    *,
+    context: str = "",
+    max_tokens: int | None = None,
+):
+    """统一 OpenAI 兼容 chat 调用（含豆包 thinking 与重试）。"""
+    kwargs: dict = {
+        "model": openai_api_model_id(model),
+        "messages": messages,
+        "temperature": TEMPERATURE,
+        **openai_chat_completion_kwargs(model),
+    }
+    if max_tokens is not None:
+        kwargs["max_tokens"] = max_tokens
+    return call_with_llm_retry(
+        lambda: client.chat.completions.create(**kwargs),
+        context=context,
+    )
+
+
+def openai_chat_message_text(message) -> Optional[str]:
+    """读取 assistant 文本；兼容部分网关把 thinking 放在 reasoning_content 的情况。
+
+    对常见模型仍以 ``message.content`` 为准；仅当 content 为空时才读 reasoning_content，
+    不改变 deepseek / gpt 等正常返回 content 的路径。
+    """
+    content = getattr(message, "content", None)
+    if isinstance(content, str) and content.strip():
+        return content
+    reasoning = getattr(message, "reasoning_content", None)
+    if isinstance(reasoning, str) and reasoning.strip():
+        return reasoning
+    if content is not None:
+        s = str(content).strip()
+        return s or None
+    return None
+
+
+def openai_completion_text(completion) -> str:
+    """与原先直接读 ``message.content`` 等价，仅在 content 为空时多尝试 reasoning_content。"""
+    msg = completion.choices[0].message
+    return (openai_chat_message_text(msg) or "").strip()
+
+
+def _is_retryable_llm_exception(exc: BaseException) -> bool:
+    """429 / 5xx / 连接与超时类错误：适合退避重试（非业务 4xx）。"""
+    if isinstance(exc, (BrokenPipeError, ConnectionError, TimeoutError)):
+        return True
+    try:
+        from openai import APIConnectionError, APITimeoutError, RateLimitError, APIStatusError
+
+        if isinstance(exc, (APIConnectionError, APITimeoutError, RateLimitError)):
+            return True
+        if isinstance(exc, APIStatusError):
+            return exc.status_code in (408, 425, 429, 500, 502, 503, 504)
+    except ImportError:
+        pass
+
+    s = str(exc).lower()
+    if "429" in s or "rate limit" in s or "too many requests" in s:
+        return True
+    if "503" in s or "502" in s or "504" in s or "500" in s:
+        return True
+    if "timeout" in s or "timed out" in s:
+        return True
+    if "connection" in s and ("refused" in s or "reset" in s or "closed" in s or "abort" in s):
+        return True
+    if "eof" in s and "ssl" in s:
+        return True
+    if "resource exhausted" in s or "unavailable" in s or "try again" in s:
+        return True
+    return False
+
+
+def call_with_llm_retry(call_fn: Callable[[], Any], *, context: str = "") -> Any:
+    """
+    通用 LLM 调用重试：遇 429 / 5xx / 网络抖动等指数退避。
+
+    环境变量：``LLM_RETRY_MAX_ATTEMPTS``（默认 8）、``LLM_RETRY_BASE_SEC``（默认 2）、
+    ``LLM_RETRY_MAX_SLEEP_SEC``（单次 sleep 上限秒，默认 60）。
+    """
+    max_attempts = int(os.getenv("LLM_RETRY_MAX_ATTEMPTS", "8"))
+    max_attempts = max(1, min(max_attempts, 30))
+    base = float(os.getenv("LLM_RETRY_BASE_SEC", "2.0"))
+    base = max(0.25, min(base, 60.0))
+    cap = float(os.getenv("LLM_RETRY_MAX_SLEEP_SEC", "60.0"))
+    cap = max(1.0, min(cap, 300.0))
+
+    last: BaseException | None = None
+    for attempt in range(max_attempts):
+        try:
+            return call_fn()
+        except Exception as e:
+            last = e
+            if attempt + 1 >= max_attempts or not _is_retryable_llm_exception(e):
+                raise
+            delay = min(cap, base * (2**attempt) + random.random())
+            tag = context or "llm"
+            print(
+                f"[{tag}] retryable error attempt {attempt + 1}/{max_attempts}: {e!r}; "
+                f"sleep {delay:.1f}s",
+                flush=True,
+            )
+            time.sleep(delay)
+    raise RuntimeError("call_with_llm_retry: exhausted without return") from last
+
+
+def _qwen_openai_api_key() -> str:
+    return (os.getenv("QWEN_API_KEY") or os.getenv("DASHSCOPE_API_KEY") or "").strip()
+
+
+def _qwen_openai_base_url() -> str:
+    u = (os.getenv("QWEN_OPENAI_BASE_URL") or "").strip().rstrip("/")
+    if u:
+        return u
+    # 北京地域默认；国际站可设 QWEN_OPENAI_BASE_URL=https://dashscope-intl.aliyuncs.com/compatible-mode/v1
+    return "https://dashscope.aliyuncs.com/compatible-mode/v1"
+
+
+def _zhipu_openai_api_key() -> str:
+    return (ZHIPU_API_KEY or BIGMODEL_API_KEY or "").strip()
+
+
+def _zhipu_openai_base_url() -> str:
+    """智谱通用 API（非 Coding 套餐专属端点）。"""
+    u = (os.getenv("ZHIPU_OPENAI_BASE_URL") or os.getenv("BIGMODEL_OPENAI_BASE_URL") or "").strip().rstrip("/")
+    if u:
+        return u
+    return "https://open.bigmodel.cn/api/paas/v4"
+
+
+def _ark_openai_api_key() -> str:
+    return (os.getenv("ARK_API_KEY") or os.getenv("VOLC_API_KEY") or os.getenv("DOUBAO_API_KEY") or "").strip()
+
+
+def _ark_openai_base_url() -> str:
+    u = (
+        os.getenv("ARK_OPENAI_BASE_URL")
+        or os.getenv("VOLC_OPENAI_BASE_URL")
+        or os.getenv("DOUBAO_OPENAI_BASE_URL")
+        or ""
+    ).strip().rstrip("/")
+    if u:
+        return u
+    return "https://ark.cn-beijing.volces.com/api/v3"
+
+
+def _gemini_native_client():
+    if not GEMINI_API_KEY:
+        raise RuntimeError("使用 Gemini 请设置环境变量 GEMINI_API_KEY。")
+    from google import genai
+    from google.genai import types
+
+    timeout_sec = GEMINI_HTTP_TIMEOUT_MS / 1000.0
+    proxy = (os.getenv("GEMINI_HTTP_PROXY") or "").strip()
+    if proxy:
+        import httpx
+
+        httpx_client = httpx.Client(proxy=proxy, timeout=timeout_sec)
+        http_options = types.HttpOptions(httpx_client=httpx_client)
+    else:
+        http_options = types.HttpOptions(timeout=timeout_sec)
+    return genai.Client(api_key=GEMINI_API_KEY, http_options=http_options)
+
+
+def generate_with_google_genai(
+    model_name: str,
+    system_prompt: str | None,
+    user_text: str,
+    *,
+    temperature: float | None = None,
+    max_output_tokens: int | None = None,
+) -> str:
+    """调用 Google Gemini Developer API（``google-genai``）。"""
+    from google.genai import types
+
+    client = _gemini_native_client()
+    cfg_kwargs: dict = {
+        "temperature": TEMPERATURE if temperature is None else temperature,
+        "system_instruction": (system_prompt or None),
+    }
+    if max_output_tokens is not None:
+        cfg_kwargs["max_output_tokens"] = max_output_tokens
+    config = types.GenerateContentConfig(**cfg_kwargs)
+
+    def _once() -> str:
+        response = client.models.generate_content(
+            model=model_name,
+            contents=user_text,
+            config=config,
+        )
+        text = getattr(response, "text", None)
+        if text is None and getattr(response, "candidates", None):
+            cand = response.candidates[0]
+            content = getattr(cand, "content", None)
+            parts = getattr(content, "parts", None) if content is not None else None
+            if parts:
+                text = "".join(getattr(p, "text", "") or "" for p in parts)
+            else:
+                text = ""
+        return (text or "").strip()
+
+    return call_with_llm_retry(_once, context=f"gemini:{model_name}")
 
 
 def read_csv_file(dataset_file):
@@ -71,6 +382,39 @@ def client_instance(model):
     elif model == "deepseek-chat":
         client = OpenAI(api_key=DEEPSEEK_API_KEY, base_url="https://api.deepseek.com/v1")
         return client
+    elif model == "Qwen":
+        key = _qwen_openai_api_key()
+        if not key:
+            raise RuntimeError(
+                "使用 --model Qwen 请设置环境变量 QWEN_API_KEY（推荐）或 DASHSCOPE_API_KEY，"
+                "并视区域设置 QWEN_OPENAI_BASE_URL（默认北京 compatible-mode/v1）；"
+                "真实模型 id 用 QWEN_API_MODEL（或 QWEN_MODEL），默认 qwen2.5-14b-instruct。"
+            )
+        return OpenAI(api_key=key, base_url=_qwen_openai_base_url())
+    elif is_glm_openai_cli_model(model):
+        key = _zhipu_openai_api_key()
+        if not key:
+            raise RuntimeError(
+                "使用智谱 GLM（--model GLM-4.5-Air / glm-4.5-air）请设置环境变量 ZHIPU_API_KEY 或 BIGMODEL_API_KEY；"
+                "通用 API 基址默认为 https://open.bigmodel.cn/api/paas/v4，"
+                "可用 ZHIPU_OPENAI_BASE_URL 覆盖（勿使用 Coding 专用端点）。"
+            )
+        return OpenAI(api_key=key, base_url=_zhipu_openai_base_url())
+    elif is_doubao_openai_cli_model(model):
+        key = _ark_openai_api_key()
+        if not key:
+            raise RuntimeError(
+                "使用火山方舟豆包（--model Doubao / Doubao-Seed-1.6-flash）请设置环境变量 "
+                "ARK_API_KEY（推荐）或 VOLC_API_KEY / DOUBAO_API_KEY；"
+                "基址默认 https://ark.cn-beijing.volces.com/api/v3，可用 ARK_OPENAI_BASE_URL 覆盖；"
+                "推理接入点 id 用 DOUBAO_API_MODEL 或 ARK_API_MODEL（默认 doubao-seed-1-6-flash-250828）；"
+                "关闭思考模式默认 DOUBAO_THINKING=disabled。"
+            )
+        return OpenAI(api_key=key, base_url=_ark_openai_base_url())
+    elif is_gemini_native_cli_model(model):
+        raise RuntimeError(
+            "Gemini 模型应走 generate_with_google_genai，不应使用 OpenAI 兼容 client_instance。"
+        )
 
 
 def compute_metrics(y_true, y_pred):
@@ -98,44 +442,33 @@ def process_text_with_model(index, text, model, system_prompt, user_prompt):
     """
     try:
         user_prompt = user_prompt + f" Text:{text}. Answer:"
-        if model == "gemini-1.5-flash":
-            genai.configure(api_key=GEMINI_API_KEY)
-            if system_prompt:
-                model = genai.GenerativeModel(
-                    model_name="gemini-1.5-flash",
-                    system_instruction=system_prompt)
-            else:
-                model = genai.GenerativeModel(
-                    model_name="gemini-1.5-flash")
-            response = model.generate_content(
-                user_prompt,
-                generation_config=genai.GenerationConfig(
-                    temperature=TEMPERATURE,
-                )
+        if is_gemini_native_cli_model(model):
+            completion_text = generate_with_google_genai(
+                gemini_api_model_name(model), system_prompt, user_prompt
             )
-            result = {
+            return {
                 "index": index,
                 "system_prompt": system_prompt,
                 "user_prompt": user_prompt,
-                "completion": response.text,
+                "completion": completion_text or None,
             }
-            return result
 
         else:
             client = client_instance(model=model)
-            completion = client.chat.completions.create(
-                model=model,
-                messages=[
+            completion = create_openai_chat_completion(
+                client,
+                model,
+                [
                     {"role": "system", "content": system_prompt},
                     {"role": "user", "content": user_prompt},
                 ],
-                temperature=TEMPERATURE
+                context=f"simple_detection row={index}",
             )
             result = {
                 "index": index,
                 "system_prompt": system_prompt,
                 "user_prompt": user_prompt,
-                "completion": completion.choices[0].message.content,
+                "completion": openai_completion_text(completion) or None,
             }
             return result
     except Exception as e:
@@ -230,7 +563,8 @@ def parallel_text_processing(dataframe, col_with_content, column, filename, mode
 
     results = []
 
-    with concurrent.futures.ThreadPoolExecutor() as executor:
+    max_workers = _thread_pool_max_workers_for_model(model)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as executor:
         futures = [
             executor.submit(process_text_with_model, index, text, model, system_prompt, user_prompt)
             for index, text in enumerate(dataframe[col_with_content])
@@ -326,35 +660,30 @@ def process_pcot_multistep_or_ensemble(index, text, persuasion, model, dataframe
     try:
         user_prompt = user_part_1 + persuasion + "\n" + user_part_2 + f""" Text:{text}. Answer:"""
 
-        if model == "gemini-1.5-flash":
-            genai.configure(api_key=GEMINI_API_KEY)
-            model = genai.GenerativeModel(
-                model_name="gemini-1.5-flash",
-                system_instruction=system_prompt)
-            response = model.generate_content(
-                user_prompt,
-                generation_config=genai.GenerationConfig(
-                    temperature=TEMPERATURE,
-                )
+        if is_gemini_native_cli_model(model):
+            out = generate_with_google_genai(
+                gemini_api_model_name(model), system_prompt, user_prompt
             )
             dataframe.iloc[index, dataframe.columns.get_loc("system_prompt")] = system_prompt
             dataframe.iloc[index, dataframe.columns.get_loc("user_prompt")] = user_prompt
-            dataframe.iloc[index, dataframe.columns.get_loc(column)] = response.text
-            return index, response.text
+            dataframe.iloc[index, dataframe.columns.get_loc(column)] = out
+            return index, out
         else:
             client = client_instance(model=model)
-            completion = client.chat.completions.create(
-                model=model,
-                messages=[
+            completion = create_openai_chat_completion(
+                client,
+                model,
+                [
                     {"role": "system", "content": system_prompt},
-                    {"role": "user", "content": user_prompt}
+                    {"role": "user", "content": user_prompt},
                 ],
-                temperature=TEMPERATURE
+                context=f"pcot_multistep row={index}",
             )
+            out_text = openai_completion_text(completion)
             dataframe.iloc[index, dataframe.columns.get_loc("system_prompt")] = system_prompt
             dataframe.iloc[index, dataframe.columns.get_loc("user_prompt")] = user_prompt
-            dataframe.iloc[index, dataframe.columns.get_loc(column)] = completion.choices[0].message.content
-            return index, completion.choices[0].message.content
+            dataframe.iloc[index, dataframe.columns.get_loc(column)] = out_text
+            return index, out_text
     except Exception as e:
         print(f"Error processing row {index}: {e}")
         time.sleep(3)
@@ -450,19 +779,29 @@ def pcot_one_task(index, text, first_explanation, second_explanation, third_expl
                  Analysis of the high-level persuasion strategy known as 'Manipulative wording'
                  {sixth_explanation}
                  {user_part_2} Text:{text}. Answer:"""
+        if is_gemini_native_cli_model(model):
+            out = generate_with_google_genai(
+                gemini_api_model_name(model), system_prompt, user_prompt
+            )
+            dataframe.iloc[index, dataframe.columns.get_loc("system_prompt")] = system_prompt
+            dataframe.iloc[index, dataframe.columns.get_loc("user_prompt")] = user_prompt
+            dataframe.iloc[index, dataframe.columns.get_loc(column)] = out
+            return index, out
         client = client_instance(model=model)
-        completion = client.chat.completions.create(
-            model=model,
-            messages=[
+        completion = create_openai_chat_completion(
+            client,
+            model,
+            [
                 {"role": "system", "content": system_prompt},
-                {"role": "user", "content": user_prompt}
+                {"role": "user", "content": user_prompt},
             ],
-            temperature=TEMPERATURE
+            context=f"pcot_one_task row={index}",
         )
+        out_text = openai_completion_text(completion)
         dataframe.iloc[index, dataframe.columns.get_loc("system_prompt")] = system_prompt
         dataframe.iloc[index, dataframe.columns.get_loc("user_prompt")] = user_prompt
-        dataframe.iloc[index, dataframe.columns.get_loc(column)] = completion.choices[0].message.content
-        return index, completion.choices[0].message.content
+        dataframe.iloc[index, dataframe.columns.get_loc(column)] = out_text
+        return index, out_text
     except Exception as e:
         print(f"Error processing row {index}: {e}")
         time.sleep(3)
@@ -482,8 +821,8 @@ def parallel_pcot(dataframe, method_type, col_with_content, column, filename, mo
     # Ensure the directory for the file exists
     os.makedirs(os.path.dirname(filename), exist_ok=True)
 
-    # Use ThreadPoolExecutor to parallelize requests
-    with concurrent.futures.ThreadPoolExecutor() as executor:
+    max_workers = _thread_pool_max_workers_for_model(model)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as executor:
         futures = []
         if method_type == "pcot_one_detailed_multistep":
             for it, (text, persuasion) in tqdm(
