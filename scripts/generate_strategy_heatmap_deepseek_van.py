@@ -113,11 +113,11 @@ def build_delta_matrix() -> pd.DataFrame:
     return delta.loc[order]
 
 
-FIG_SIDE_INCH = 10.0  # 整张输出图为正方形（英寸）
+FIG_SIDE_INCH = 10.0  # 整张输出图外框（英寸）
 
 
 def plot_square_delta_heatmap(delta: pd.DataFrame) -> None:
-    """整张图为正方形；格内数字 = ASR 降幅（百分点）。"""
+    """热力图矩阵区域在横纵轴方向等长（正方形）；格内数字 = ASR 降幅（百分点）。"""
     nrows, ncols = delta.shape
     fig, ax = plt.subplots(figsize=(FIG_SIDE_INCH, FIG_SIDE_INCH))
 
@@ -126,8 +126,9 @@ def plot_square_delta_heatmap(delta: pd.DataFrame) -> None:
     cmap = LinearSegmentedColormap.from_list(
         "reduction", ["#ffffff", "#e5f5e0", "#a1d99b", "#41ab5d", "#006d2c", "#00441b"]
     )
-    # aspect='auto'：格子随坐标轴填满正方形绘图区（不要求单格为正方形）
-    im = ax.imshow(data, cmap=cmap, vmin=0, vmax=vmax, aspect="auto")
+    # aspect = ncols/nrows：使 ncols×nrows 的矩阵在屏幕上占正方形区域（每格为矩形，整体为正方）
+    heatmap_aspect = ncols / nrows
+    im = ax.imshow(data, cmap=cmap, vmin=0, vmax=vmax, aspect=heatmap_aspect)
 
     for i in range(nrows):
         for j in range(ncols):
@@ -149,11 +150,13 @@ def plot_square_delta_heatmap(delta: pd.DataFrame) -> None:
 
     ax.axhline(nrows - 1.5, color="white", linewidth=2.5)
 
-    cbar = fig.colorbar(im, ax=ax, fraction=0.035, pad=0.02, shrink=0.75)
+    cbar = fig.colorbar(im, ax=ax, fraction=0.046, pad=0.02, shrink=0.82)
     cbar.set_label("ΔASR (pp)", fontsize=10)
     cbar.ax.tick_params(labelsize=8)
 
-    fig.subplots_adjust(left=0.26, right=0.90, top=0.96, bottom=0.10)
+    # 左侧留给 PAP 标签，右侧留给 colorbar；热力图本体居中且保持正方形
+    fig.subplots_adjust(left=0.30, right=0.88, top=0.96, bottom=0.12)
+    ax.set_aspect(heatmap_aspect, adjustable="box")
     fig.set_size_inches(FIG_SIDE_INCH, FIG_SIDE_INCH)
 
     for ext in ("png", "pdf"):
@@ -171,7 +174,9 @@ def plot_a2_reference_heatmap(a2_pct: pd.DataFrame) -> None:
     strat = [r for r in a2_pct.index if r != "Overall"]
     d = a2_pct.loc[strat]
     fig, ax = plt.subplots(figsize=(FIG_SIDE_INCH, FIG_SIDE_INCH))
-    im = ax.imshow(d.astype(float).values, cmap="YlOrRd", vmin=0, vmax=70, aspect="auto")
+    nrows, ncols = d.shape
+    heatmap_aspect = ncols / nrows
+    im = ax.imshow(d.astype(float).values, cmap="YlOrRd", vmin=0, vmax=70, aspect=heatmap_aspect)
     for i in range(d.shape[0]):
         for j in range(d.shape[1]):
             ax.text(j, i, f"{d.values[i, j]:.0f}", ha="center", va="center", fontsize=8)
@@ -179,8 +184,9 @@ def plot_a2_reference_heatmap(a2_pct: pd.DataFrame) -> None:
     ax.set_xticklabels(d.columns, fontsize=10)
     ax.set_yticks(range(len(strat)))
     ax.set_yticklabels([short_pap(s) for s in strat], fontsize=8)
-    fig.colorbar(im, ax=ax, fraction=0.035, pad=0.02, label="ASR (%)")
-    fig.subplots_adjust(left=0.26, right=0.90, top=0.96, bottom=0.10)
+    fig.colorbar(im, ax=ax, fraction=0.046, pad=0.02, label="ASR (%)")
+    fig.subplots_adjust(left=0.30, right=0.88, top=0.96, bottom=0.12)
+    ax.set_aspect(heatmap_aspect, adjustable="box")
     fig.set_size_inches(FIG_SIDE_INCH, FIG_SIDE_INCH)
     for ext in ("png", "pdf"):
         fig.savefig(

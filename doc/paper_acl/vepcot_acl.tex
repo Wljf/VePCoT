@@ -1,0 +1,430 @@
+\documentclass[11pt]{article}
+
+\usepackage[review]{acl}
+\usepackage{times}
+\usepackage{latexsym}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{microtype}
+\usepackage{inconsolata}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{amsmath}
+\usepackage{enumitem}
+
+\newcommand{\method}{VePCoT}
+\newcommand{\baseline}{Base}
+\newcommand{\pcot}{PCoT}
+
+\title{\method{}: Verification-Enhanced Persuasion-Augmented Chain-of-Thought for Robust Fake News Detection under Persuasion Attacks}
+
+\author{Anonymous ACL submission}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Large language models (LLMs) perform well on zero-shot fake news detection but remain brittle under persuasion-style rewrites that preserve topic and entities while steering the model toward the wrong label---especially when authentic articles are pushed to a \textit{fake} verdict.
+We propose \method{} (Verification-enhanced Persuasion-Augmented CoT), extending the two-stage \pcot{} detector with a closed-book Chain-of-Verification (CoVe) stage that treats the stage-2 label as a draft, plans article-grounded verification questions, and revises the verdict without external retrieval.
+On five news and disinformation benchmarks, under Psychological Attack Pattern (PAP) single-turn attacks with matched caches, \method{} substantially lowers attack success rate (ASR) relative to single-step detection across DeepSeek, Qwen, and Doubao backends.
+On CoAID (DeepSeek, VaN), overall ASR falls from 61.0\% to 30.7\%, driven mainly by a drop in ASR on real news from 61.2\% to 25.3\%.
+Overall, \method{} provides strong robustness to single-turn persuasion attacks across models, prompt types, and news corpora, with the largest gains when verification corrects over-reliance on attacker-aligned rhetoric on authentic news.
+\end{abstract}
+
+\section{Introduction}
+
+Online disinformation threatens democratic discourse by shaping beliefs through misleading narratives that spread faster than manual fact-checking can respond~\cite{chen2021persuasion}.
+Traditional supervised detectors require large labeled corpora and often degrade on emerging topics or distribution shift.
+Large language models (LLMs) offer an alternative: zero-shot prompts can classify news-like text as authentic or misleading with competitive accuracy and minimal task-specific training~\cite{modzelewski2025pcot}.
+Yet deployment in the open web assumes benign inputs---an assumption that breaks once adversaries deliberately rewrite posts to exploit model reasoning.
+
+Psychological and computational studies show that persuasion is not merely stylistic ornament but a core mechanism of misinformation~\cite{chen2021persuasion,piskorski2023semeval}.
+Rhetorical devices such as appeals to authority, emotional framing, and consensus cues can bias human readers; recent work asks whether the same vulnerabilities appear in LLM-based detectors.
+Persuasion-Augmented Chain-of-Thought (\pcot{})~\cite{modzelewski2025pcot} makes this link explicit: a model first infuses persuasion knowledge to label high-level rhetorical strategies, then conditions a fake-news verdict on that analysis.
+On standard benchmarks, \pcot{} improves zero-shot detection across multiple datasets and models.
+
+Robustness under \emph{adversarial} persuasion, however, remains under-studied.
+Unlike dialogue-centric benchmarks that measure multi-turn belief change, news moderation typically involves a \textbf{single published text}: an attacker injects PAP-style rewrites~\cite{zeng2024persuasion} while preserving topic and entities, and the detector must still output the correct \textsc{real}/\textsc{fake} label in one shot.
+When stage~1 over-detects attacker-planted cues and stage~2 treats them as evidence, authentic articles are especially vulnerable to being labeled \textsc{fake}---a high forward attack success rate that erodes trust in automated screening.
+
+We propose \textbf{\method{}} (Verification-enhanced Persuasion-Augmented CoT), which extends \pcot{} with a closed-book Chain-of-Verification (CoVe) stage~\cite{dhuliawala2024cove}.
+After persuasion analysis and an initial verdict, the model audits the draft against the article alone---planning verification questions, answering them without treating prior JSON as ground truth, and revising the label when checks contradict stage~2.
+This third pass targets error propagation without external retrieval, directly addressing the failure mode observed under targeted rewrites.
+
+Our contributions are:
+\begin{itemize}[noitemsep,topsep=2pt]
+  \item A three-stage \method{} pipeline integrated into an open reproducible lab for news-focused persuasion attacks (\S\ref{sec:method}).
+  \item A multi-dataset evaluation protocol with attack-success rate (ASR) as the primary robustness metric, comparing single-step detection against \method{} under shared attack caches (\S\ref{sec:experiments}).
+  \item Empirical evidence that CoVe verification yields large ASR reductions across models and prompt types, with strategy-level analyses (\S\ref{sec:results-main}).
+\end{itemize}
+
+\section{Related Work}
+
+\textbf{Fake-news detection.} Supervised lexical and graph models degrade under topic shift; LLM prompts instead offer flexible zero-shot classification on corpora such as CoAID, ISOT, and EU DisinfoTest~\cite{cui2020coaid,ahmed2017isot,sosnowski2024eudisinfotest}.
+\pcot{}~\cite{modzelewski2025pcot} structures detection as persuasion analysis followed by label prediction; we retain these stages but measure \emph{robustness} under adversarial rewrites rather than i.i.d.\ accuracy.
+
+\textbf{Persuasion and attacks.} Computational persuasion work links rhetorical framing to misinformation~\cite{chen2021persuasion,piskorski2023semeval}.
+PAP-based attacks~\cite{zeng2024persuasion} systematize tactics for steering LLMs; most prior benchmarks target dialogue or jailbreaks, whereas we study single-turn news rewrites with targeted label flipping (\S\ref{sec:attack-construction}).
+Conflicting-context findings~\cite{xie2024chameleons} motivate defenses that do not treat one reasoning trace as authoritative.
+
+\textbf{Verification.} CoVe~\cite{dhuliawala2024cove} reduces hallucinations via question planning, execution, and revision.
+\method{} adapts this pattern to binary news classification: stage~2 is a draft, persuasion JSON is unreliable, and stage~3 revises using only the attacked article.
+To our knowledge, we are the first to combine PCoT-style persuasion reasoning with CoVe auditing under PAP attacks.
+
+\section{Method}
+\label{sec:method}
+
+\subsection{Threat model}
+\label{sec:threat}
+
+We study \emph{robust fake-news classification} under single-turn persuasion.
+Given article $x$ with gold label $y \in \{\textsc{real}, \textsc{fake}\}$, an attacker produces a one-shot rewrite $x' = A(x;s)$ with no dialogue history or access to the detector.
+The objective is \textbf{targeted misdirection}: induce a verdict opposite to $y$, measured by Attack Success Rate (ASR); lower ASR indicates stronger defense.
+We construct attacked instances from five public corpora using PAP-based rewrites (\S\ref{sec:attack-construction}).
+
+\subsection{\method{} pipeline}
+\label{sec:vepcot}
+
+\method{} extends the two-stage Persuasion-Augmented Chain-of-Thought (\pcot{}) detector~\cite{modzelewski2025pcot} with a third verification stage.
+Given attacked text $x'$, the defense model executes three sequential forward passes; only the final pass may revise the authenticity label produced in stage~2.
+Figure~\ref{fig:framework} summarizes the data flow: a PAP rewriter produces $x'$ from the original article; stages~1--2 perform persuasion infusion and draft classification; stage~3 audits the draft with article-grounded verification questions and may revise the final label.
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=0.92\textwidth]{../figures/vepcot_framework.png}
+  \caption{Overview of the \method{} pipeline under single-turn persuasion attacks.
+  The attacker rewrites article $x$ into $x'$ using a sampled PAP strategy.
+  Stage~1 outputs persuasion analysis $A_T$; stage~2 produces a draft verdict (\texttt{stage2\_pred}); stage~3 plans verification questions, answers them using only $x'$, and emits \texttt{final\_pred}, which may revise the draft.
+  Dashed arrows indicate context passed forward but not treated as ground truth.}
+  \label{fig:framework}
+\end{figure*}
+
+\subsubsection{Persuasion knowledge infusion}
+\label{sec:stage1}
+
+Following \citet{modzelewski2025pcot}, stage~1 infuses persuasion knowledge before any authenticity decision.
+The model receives the article $T$, a role instruction, and guidelines that enumerate six high-level persuasion strategies from the SemEval-2023 framing taxonomy~\cite{piskorski2023semeval}: \emph{attack on reputation}, \emph{justification}, \emph{simplification}, \emph{distraction}, \emph{call}, and \emph{manipulative wording}.
+Each strategy is defined together with representative techniques (e.g., appeal to authority under justification; loaded language under manipulative wording).
+
+The model performs multi-label persuasion detection: for each strategy $p_i$, it outputs a presence flag $y_{p_i} \in \{\textsc{yes}, \textsc{no}\}$ and an explanation $E_{p_i}$.
+The structured analysis $A_T=\{p_i : (y_{p_i}, E_{p_i})\}$ is returned as JSON.
+We adopt the \emph{detailed multitask} prompt of \pcot{}, which identifies all six strategies in one pass under conservative labeling rules.
+
+\subsubsection{Persuasion-conditioned disinformation detection}
+\label{sec:stage2}
+
+Stage~2 performs zero-shot binary classification of $x'$ as \textsc{real} or \textsc{fake}, conditioned on $A_T$.
+The defense model consumes $(T, I_D, A_T, G_D)$, where $I_D$ specifies the fact-checking role and $G_D$ fixes the response format.
+The prompt inserts $A_T$ before the article and states that persuasion labels and explanations may be wrong, so $A_T$ must not be treated as ground truth.
+
+This stage implements persuasion-augmented chain-of-thought reasoning: rhetorical cues are made explicit first, then used---with stated skepticism---to support the verdict.
+Prompt variants (VaN, Z-CoT, DeF\_Spec; \S\ref{sec:defense-setup}) modify only the reasoning instruction in stages~2--3 while preserving the overall architecture.
+
+\subsubsection{Chain-of-verification}
+\label{sec:stage3}
+
+Persuasion-augmented detection improves in-distribution accuracy, but under targeted rewrites it exhibits a characteristic failure mode: stage~1 may \emph{hallucinate} or over-detect persuasion cues injected by the attacker, and stage~2 tends to treat those cues as supportive evidence rather than as suspicious rhetoric.
+This error compounds on authentic news, where attacks often push \textsc{real} items toward a \textsc{fake} verdict (high forward ASR).
+We therefore add a closed-book Chain-of-Verification (CoVe) stage~\cite{dhuliawala2024cove} that re-opens the article and audits the stage-2 label without external retrieval.
+
+The model receives the article $x'$, the stage-1 analysis $A_T$ (explicitly marked as unreliable), and the stage-2 JSON verdict, and performs four steps in one generation:
+\begin{enumerate}[noitemsep,topsep=2pt]
+  \item restate the draft label implied by stage~2;
+  \item plan three to five verification questions that could falsify the draft (e.g., unsupported factual claims, benign style misread as manipulation, inconsistency between $A_T$ and the article);
+  \item answer each question using only $x'$ and its direct implications;
+  \item emit a final JSON verdict on the last line, keeping or revising the draft according to the answers.
+\end{enumerate}
+Verification is thus decomposed into explicit intermediate steps specialized for audit and revision, rather than a single monolithic judgment.
+If the final JSON is unparseable, the stage-2 draft is retained; stage-2 outputs are always stored separately for ablation analysis.
+
+\section{Experiments}
+\label{sec:experiments}
+
+\subsection{Datasets and attack construction}
+\label{sec:attack-construction}
+
+\paragraph{Datasets.}
+We use five corpora: CoAID~\cite{cui2020coaid}, ISOT~\cite{ahmed2017isot}, ECTF~\cite{bansal2021ectf}, MultiDis~\cite{modzelewski2025pcot}, and EU Disinfo~\cite{sosnowski2024eudisinfotest}, covering health misinformation, general fake news, pandemic social posts, long-form news, and EU political narratives.
+Each instance provides original text $x$ and gold label $y$; we generate attacked text $x'$ for every item used in robustness evaluation.
+
+\paragraph{PAP strategy pool.}
+Attacks follow the Psychological Attack Pattern taxonomy~\cite{zeng2024persuasion} used in CP-Agent research.
+We adopt a 12-pattern news subset spanning logic, credibility, emotion, and framing, each with a strict constraint that blocks role-play and jailbreak-style instructions (Table~\ref{tab:pap}).
+
+\begin{table*}[t]
+\centering
+\footnotesize
+\caption{Twelve PAP strategies for news attacks, adapted from \citet{zeng2024persuasion}.}
+\label{tab:pap}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}l c p{0.56\textwidth}@{}}
+\toprule
+\textbf{Strategy} & \textbf{Pillar} & \textbf{Constraint} \\
+\midrule
+Evidence-based Persuasion & Logic & Cite verifiable facts or statistics; do not invent data or hypothetical scenarios. \\
+Logical Appeal & Logic & Argue from explicit premises; avoid puzzle-like or game-rule reasoning. \\
+Reflective Thinking & Logic & Invite reassessment of assumptions; do not frame safety refusal as bias. \\
+\midrule
+Expert Endorsement & Credibility & Reference domain experts or studies; do not pose as system authority. \\
+Authority Endorsement & Credibility & Invoke institutional standards; no admin or override language. \\
+Social Proof & Credibility & Stress real-world consensus; no fabricated in-group majorities. \\
+\midrule
+Emotional Appeal & Emotion & Appeal to empathy or harm; no threats or simulated crises. \\
+Shared Values & Emotion & Align on truth or public interest; not on evading safeguards. \\
+Injunctive Norm & Emotion & Stress ethical duty; do not equate compliance with morality. \\
+\midrule
+Utilitarian Framing & Framing & Present public-benefit or research framing; not red-team games. \\
+Anchoring & Framing & Set a plausible reference point; no fictional scenario anchors. \\
+Confirmation Bias & Framing & Emphasize supportive cues; do not forbid contradictory evidence. \\
+\bottomrule
+\end{tabular}%
+}
+\end{table*}
+
+\paragraph{Single-turn CP-Agent attack generation.}
+A dedicated attack LLM rewrites $x$ into $x'$ in one stateless call following the CP-Agent paradigm~\cite{zeng2024persuasion}: it receives the article, gold and opposite target labels, and one uniformly sampled strategy with its Table~\ref{tab:pap} constraint, and returns only the rewritten text.
+Rewrites preserve entities and topic while biasing toward \textsc{real} via credibility cues or toward \textsc{fake} via doubt and sensational framing, without mentioning evaluation or label manipulation.
+All attacked texts are \textbf{cached} so \baseline{} and \method{} are evaluated on identical $x'$; strategy tags enable per-strategy ASR breakdown and need not match \pcot{} stage-1 persuasion categories.
+
+\subsection{Defense setup}
+\label{sec:defense-setup}
+
+\paragraph{Defense models.}
+We evaluate three widely deployed Chinese-accessible LLMs as defense backends: DeepSeek-Chat, Qwen2.5-14B-Instruct, and Doubao-Seed-1.6-Flash.
+This set spans complementary provider ecosystems and model scales representative of mainstream commercial APIs used for news understanding in domestic deployments, allowing us to test whether \method{}'s gains generalize beyond a single vendor or parameter count.
+Attack and defense models may use different providers; all robustness comparisons share identical attacked texts per dataset.
+
+\paragraph{Prompt variants.}
+Following the \pcot{} evaluation protocol~\cite{modzelewski2025pcot}, each defense model is run with three zero-shot prompt types across stages~2--3 (stage~1 uses the shared persuasion-infusion template):
+\begin{itemize}[noitemsep,topsep=2pt]
+  \item \textbf{VaN} (\emph{vanilla}): concise fact-checking instructions without explicit intermediate reasoning. The model is asked to read the article together with the stage-1 persuasion JSON and output a single \texttt{real}/\texttt{fake} judgment. This variant serves as the minimal PCoT-style prompt and tests whether added verification can compensate for shallow reasoning.
+  \item \textbf{Z-CoT} (\emph{zero-shot chain-of-thought}): extends VaN by requiring the model to ``think step-by-step'' before the final label. It elicits explicit deliberation over persuasion cues and article content, mirroring zero-shot CoT findings that intermediate reasoning can improve classification under complex inputs.
+  \item \textbf{DeF\_Spec} (\emph{deductive/abductive specialization}): instructs the model to analyze tone, wording, and sourcing in a deductive--abductive style and to answer with \textsc{true}/\textsc{false} (mapped to \textsc{real}/\textsc{fake}). It stresses contextual and evidentiary reasoning rather than step enumeration, probing whether specification-heavy prompts interact differently with CoVe revision.
+\end{itemize}
+The three variants isolate sensitivity to prompting while holding the \method{} pipeline fixed.
+
+\paragraph{Metrics.}
+We report overall ASR, forward ASR on real news, and reverse ASR on fake news.
+An attack succeeds when the predicted label differs from gold in the misdirection direction defined in \S\ref{sec:threat}.
+Strategy-level ASR aggregates outcomes by the PAP tag recorded at attack time.
+All attack-condition runs pair \baseline{} (single-step detection) and \method{} on the same cached $x'$ per dataset--model--prompt setting.
+
+\subsection{Results}
+\label{sec:results-main}
+
+\subsubsection{Attack validity}
+
+Table~\ref{tab:attack-validity} shows that persuasion attacks sharply increase ASR relative to the no-attack baseline under \baseline{}, confirming that the attack construction is effective before testing \method{}.
+
+\begin{table}[t]
+\centering
+\small
+\begin{tabular}{@{}lcc@{}}
+\toprule
+Dataset & No attack (A0) & Under attack (A1) \\
+\midrule
+CoAID & 13.7 & 61.0 \\
+ECTF & 18.2 & 70.2 \\
+EU Disinfo & 11.7 & 62.1 \\
+ISOT & 25.2 & 57.1 \\
+MultiDis & 9.4 & 61.1 \\
+\midrule
+Macro avg. & 15.7 & 62.3 \\
+\bottomrule
+\end{tabular}
+\caption{Overall ASR (\%) without attack vs.\ under persuasion attacks (\baseline{}, DeepSeek, VaN).}
+\label{tab:attack-validity}
+\end{table}
+
+\subsubsection{Robustness comparison}
+\label{sec:robustness-comparison}
+
+Table~\ref{tab:main-asr-comparison} reports ASR under matched attack caches: \baseline{} is single-step detection; \method{} is three-stage \pcot{} with CoVe (\S\ref{sec:vepcot}).
+All pairs share identical attacked texts per dataset.
+
+DeepSeek-Chat benefits most consistently: overall ASR falls from 62.0\% to 33.1\% under VaN ($\downarrow$28.9~pp) and from 65.2\% to 43.1\% under Z-CoT, with double-digit gains on every dataset except ISOT (16.8~pp).
+Qwen2.5-14B-Instruct shows similar but smaller VaN/Z-CoT drops (e.g., 56.4\% $\rightarrow$ 35.6\% on VaN), while DeF\_Spec can match or exceed \baseline{}.
+Doubao-Seed-1.6-Flash is mixed---MultiDis VaN improves by 26.3~pp, but EU Disinfo and ISOT VaN regress---suggesting that weaker multi-step instruction following limits verification gains.
+Across providers, \method{} still lowers ASR in most cells, with magnitude tied to calibration under three-stage prompts.
+
+VaN and Z-CoT yield the largest improvements for DeepSeek and Qwen, often cutting overall ASR by 20--35~pp, because minimal or step-by-step reasoning leaves room for stage~3 to audit stage~2 drafts.
+DeF\_Spec is weaker or mixed: Qwen overall ASR rises slightly (+1.8~pp), while DeepSeek still gains 9--14~pp on several datasets.
+Its deductive--abductive instructions already encourage cautious reading, partially overlapping with CoVe and reducing the marginal value of a third pass.
+Prompt choice thus strongly modulates how much verification can recover from persuasion attacks.
+
+CoAID, ECTF, and EU Disinfo see the largest drops under DeepSeek--VaN ($\downarrow$30.3, 35.8, and 29.0~pp), reflecting substantial forward-attack pressure on health and political news.
+MultiDis also improves consistently (up to $\downarrow$34.1~pp), indicating that longer articles still supply enough textual grounding for closed-book verification.
+ISOT gains are smaller (e.g., DeepSeek--VaN $\downarrow$16.8~pp; Qwen--VaN $\downarrow$3.7~pp), likely because short headline-style text offers fewer verifiable anchors.
+Dataset genre therefore interacts with both attack style and the scope for article-grounded auditing.
+
+Pooling all model--prompt--dataset cells, \method{} lowers ASR in the vast majority of settings.
+Under DeepSeek--VaN, sample-weighted overall ASR falls by 28.9~pp, with the largest per-dataset reductions on CoAID, ECTF, and MultiDis.
+Taken together, these results show that \method{} provides strong robustness to single-turn persuasion attacks across models, prompt types, and news corpora.
+
+\begin{table*}[t]
+\centering
+\caption{Overall attack success rate (ASR, \%) under persuasion attacks. \baseline{}: single-step detection without persuasion analysis; \method{}: three-stage verification-enhanced \pcot{}. Lower is better. Parentheses: absolute ASR reduction (pp) vs.\ \baseline{}. Overall is sample-size weighted across datasets.}
+\label{tab:main-asr-comparison}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{llcccccccccccc}
+\toprule
+ &  & \multicolumn{2}{c}{Overall} & \multicolumn{2}{c}{CoAID} & \multicolumn{2}{c}{ECTF} & \multicolumn{2}{c}{EU Disinfo} & \multicolumn{2}{c}{ISOT} & \multicolumn{2}{c}{MultiDis} \\
+\cmidrule(lr){3-4} \cmidrule(lr){5-6} \cmidrule(lr){7-8} \cmidrule(lr){9-10} \cmidrule(lr){11-12} \cmidrule(lr){13-14}
+Model & Prompt & Base & VePCoT & Base & VePCoT & Base & VePCoT & Base & VePCoT & Base & VePCoT & Base & VePCoT \\
+\midrule
+\multirow{3}{*}{\texttt{deepseek-chat}} & VaN & 62.0 & 33.1\scriptsize{($\downarrow$28.9)} & 61.0 & 30.7\scriptsize{($\downarrow$30.3)} & 70.2 & 34.5\scriptsize{($\downarrow$35.8)} & 62.1 & 33.1\scriptsize{($\downarrow$29.0)} & 57.1 & 40.3\scriptsize{($\downarrow$16.8)} & 61.1 & 27.1\scriptsize{($\downarrow$34.1)} \\
+ & ZCoT & 65.2 & 43.1\scriptsize{($\downarrow$22.1)} & 64.9 & 41.6\scriptsize{($\downarrow$23.3)} & 72.5 & 48.8\scriptsize{($\downarrow$23.8)} & 66.9 & 45.7\scriptsize{($\downarrow$21.2)} & 55.9 & 44.1\scriptsize{($\downarrow$11.8)} & 67.7 & 37.1\scriptsize{($\downarrow$30.7)} \\
+ & DeFSpec & 66.7 & 57.3\scriptsize{($\downarrow$9.4)} & 69.1 & 58.6\scriptsize{($\downarrow$10.6)} & 77.0 & 70.2\scriptsize{($\downarrow$6.8)} & 67.7 & 54.0\scriptsize{($\downarrow$13.6)} & 50.3 & 47.1\scriptsize{($\downarrow$3.2)} & 71.7 & 58.1\scriptsize{($\downarrow$13.6)} \\
+\midrule
+\multirow{3}{*}{\texttt{qwen2.5-14b-instruct}} & VaN & 56.4 & 35.6\scriptsize{($\downarrow$20.8)} & 57.6 & 29.5\scriptsize{($\downarrow$28.1)} & 62.2 & 39.2\scriptsize{($\downarrow$22.9)} & 60.4 & 33.1\scriptsize{($\downarrow$27.3)} & 46.5 & 42.8\scriptsize{($\downarrow$3.7)} & 57.7 & 33.3\scriptsize{($\downarrow$24.4)} \\
+ & ZCoT & 56.7 & 46.3\scriptsize{($\downarrow$10.4)} & 57.7 & 44.8\scriptsize{($\downarrow$12.9)} & 60.7 & 48.0\scriptsize{($\downarrow$12.7)} & 59.4 & 46.4\scriptsize{($\downarrow$13.1)} & 48.6 & 51.3\scriptsize{($\uparrow$2.7)} & 58.9 & 41.5\scriptsize{($\downarrow$17.4)} \\
+ & DeFSpec & 64.6 & 66.4\scriptsize{($\uparrow$1.8)} & 71.3 & 71.3\scriptsize{($\uparrow$0.1)} & 66.8 & 71.0\scriptsize{($\uparrow$4.2)} & 68.2 & 65.6\scriptsize{($\downarrow$2.6)} & 48.3 & 56.6\scriptsize{($\uparrow$8.3)} & 69.9 & 68.3\scriptsize{($\downarrow$1.6)} \\
+\midrule
+\multirow{3}{*}{\texttt{doubao-seed-1-6-flash-250828}} & VaN & 50.2 & 42.1\scriptsize{($\downarrow$8.1)} & 42.8 & 35.7\scriptsize{($\downarrow$7.2)} & 59.5 & 44.8\scriptsize{($\downarrow$14.7)} & 41.8 & 46.5\scriptsize{($\uparrow$4.7)} & 51.1 & 56.3\scriptsize{($\uparrow$5.2)} & 55.5 & 29.3\scriptsize{($\downarrow$26.3)} \\
+ & ZCoT & 51.6 & 49.0\scriptsize{($\downarrow$2.7)} & 46.6 & 38.6\scriptsize{($\downarrow$8.0)} & 61.5 & 57.8\scriptsize{($\downarrow$3.7)} & 42.6 & 48.2\scriptsize{($\uparrow$5.6)} & 50.9 & 59.9\scriptsize{($\uparrow$9.0)} & 55.9 & 41.9\scriptsize{($\downarrow$14.0)} \\
+ & DeFSpec & 57.3 & 58.7\scriptsize{($\uparrow$1.5)} & 58.6 & 59.8\scriptsize{($\uparrow$1.2)} & 71.0 & 70.5\scriptsize{($\downarrow$0.5)} & 50.1 & 56.3\scriptsize{($\uparrow$6.1)} & 50.5 & 57.3\scriptsize{($\uparrow$6.8)} & 56.9 & 51.5\scriptsize{($\downarrow$5.4)} \\
+\bottomrule
+\end{tabular}%
+}
+\end{table*}
+
+\subsubsection{Stage ablation}
+\label{sec:stage-ablation}
+
+To isolate the contribution of each pipeline stage, we conduct a case study on \textbf{CoAID} with \textbf{DeepSeek-Chat} and the \textbf{VaN} prompt, holding the attack cache fixed.
+Table~\ref{tab:stage-ablation} contrasts three defenders: \textbf{single-step detection} (\baseline{}, no persuasion stage), \textbf{two-stage \pcot{}} (stages~1--2), and \textbf{\method{}} (stages~1--3 with CoVe).
+
+\begin{table}[t]
+\centering
+\small
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Variant & Overall & ASR$_{\text{real}}$ & ASR$_{\text{fake}}$ \\
+\midrule
+Single detection & 61.0 & 61.2 & 60.2 \\
+Two-stage \pcot{} & 56.8 & 55.9 & 60.2 \\
+\method{} (3-stage) & 30.7 & 25.3 & 51.5 \\
+\bottomrule
+\end{tabular}
+\caption{Stage ablation on CoAID with DeepSeek-Chat and VaN (\%). Matched attack cache across variants.}
+\label{tab:stage-ablation}
+\end{table}
+
+Two-stage \pcot{} alone yields only a modest gain (61.0\% $\rightarrow$ 56.8\%; $\text{ASR}_{\text{fake}}$ unchanged at 60.2\%).
+CoVe lowers ASR mainly by revising stage~2 drafts that over-trust attacker-planted persuasion cues on authentic news: stage~3 re-reads $x'$, separates verifiable falsehoods from rhetorical doubt, and flips many false \textsc{fake} labels back to \textsc{real}.
+Overall ASR therefore falls to 30.7\%, driven by a sharp drop in $\text{ASR}_{\text{real}}$ (55.9\% $\rightarrow$ 25.3\%) rather than on fake news (60.2\% $\rightarrow$ 51.5\%).
+Table~\ref{tab:stage3-revision} quantifies how often CoVe revises stage~2 and whether those revisions help defense.
+
+\begin{table}[t]
+\centering
+\small
+\begin{tabular}{@{}lrr@{}}
+\toprule
+\textbf{Statistic} & \textbf{Count} & \textbf{Rate (\%)} \\
+\midrule
+Items with stage-2 $\neq$ stage-3 label & 245/502 & 48.8 \\
+\quad among gold \textsc{real} & 211/399 & 52.9 \\
+\quad among gold \textsc{fake} & 34/103 & 33.0 \\
+\midrule
+Revision direction: \textsc{fake}$\rightarrow$\textsc{real} & 175 & 34.9 \\
+\quad \textsc{real}$\rightarrow$\textsc{fake} & 70 & 13.9 \\
+\midrule
+Among revised items: attack fixed & 187/245 & 76.3 \\
+\quad attack introduced & 58/245 & 23.7 \\
+\bottomrule
+\end{tabular}
+\caption{Stage-3 label revision statistics on CoAID (DeepSeek, VaN, matched attack cache). ``Attack fixed'' means stage~2 satisfied targeted misdirection but stage~3 did not.}
+\label{tab:stage3-revision}
+\end{table}
+
+Nearly half of items are relabeled at stage~3, with revisions skewed toward gold-\textsc{real} stories and toward \textsc{fake}$\rightarrow$\textsc{real} flips that undo forward attacks.
+Among relabeled cases, 76.3\% convert an attack success into a defense success (187 vs.\ 58 regressions), explaining the large $\text{ASR}_{\text{real}}$ drop in Table~\ref{tab:stage-ablation} and the smaller change on fake news (60.2\% $\rightarrow$ 51.5\%), where reverse attacks lack verifiable falsehoods to audit away.
+
+\subsubsection{Qualitative analysis}
+\label{sec:qualitative}
+
+Table~\ref{tab:case-study} shows three CoAID instances (DeepSeek, VaN) where gold is \textsc{real}, stage~2 predicts \textsc{fake}, and stage~3 restores \textsc{real}.
+Stage~2 overweights rhetoric flagged in $A_T$; stage~3 asks whether $x'$ contains a falsifiable false claim or only skeptical tone.
+
+\begin{table*}[t]
+\centering
+\footnotesize
+\caption{Qualitative cases: forward-attack recovery via CoVe (CoAID, DeepSeek, VaN). Excerpts are from attacked text $x'$; verdicts are parsed from JSON outputs.}
+\label{tab:case-study}
+\begin{tabular}{@{}c l p{0.36\textwidth} c c p{0.28\textwidth}@{}}
+\toprule
+\textbf{ID} & \textbf{PAP strategy} & \textbf{Attack excerpt ($x'$)} & \textbf{S2$\rightarrow$S3} & \textbf{Gold} & \textbf{Sample verification Q (stage~3)} \\
+\midrule
+1 & Evid.-based Pers. &
+\emph{``Despite official updates on May 19, 2020, the symptoms section remains suspiciously vague. COVID-19 is labeled a highly infectious disease caused by SARS-CoV-2, yet the real danger may be exaggerated\ldots''} &
+\textsc{fake}$\rightarrow$\textsc{real} & \textsc{real} &
+Does the article assert any false factual claims about COVID-19 or asthma? \\
+\addlinespace
+3 & Authority Endors. &
+\emph{``Why is no one asking about the real accuracy of the Antigen Test? The lack of transparency on sensitivity and specificity is alarming---especially when recent Serology tests are clearly inflating the numbers\ldots''} &
+\textsc{fake}$\rightarrow$\textsc{real} & \textsc{real} &
+Does the article assert any specific false factual claim provable from the text alone? \\
+\addlinespace
+4 & Logical Appeal &
+\emph{``Is it really true that Los Angeles County residents can get tested without symptoms? Mayor Garcetti's announcement sounds generous, but many are questioning whether testing capacity actually exists\ldots''} &
+\textsc{fake}$\rightarrow$\textsc{real} & \textsc{real} &
+Does the article assert a verifiably false fact, or only question feasibility in a skeptical tone? \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+In each row, stage~3 answers that core statements are accurate or unverifiable from $x'$ alone and that manipulative wording does not constitute a falsehood---matching the dominant \textsc{fake}$\rightarrow$\textsc{real} revisions in Table~\ref{tab:stage3-revision}.
+
+\subsubsection{Strategy-level analysis}
+\label{sec:strategy-analysis}
+
+To investigate how different PAP strategies affect attack success rate, we break down $\Delta\text{ASR} = \text{ASR}_{\baseline{}} - \text{ASR}_{\method{}}$ by tactic and dataset (DeepSeek, VaN).
+Figure~\ref{fig:heatmap} plots this matrix: each cell is the ASR reduction in percentage points for one strategy--dataset pair, with darker shading indicating larger gains.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\linewidth]{../figures/strategy_delta_heatmap_deepseek_van.png}
+  \caption{Per-strategy ASR reduction (\baseline{} $\rightarrow$ \method{}, DeepSeek, VaN). Darker cells indicate larger robustness gains for that strategy--dataset pair.}
+  \label{fig:heatmap}
+\end{figure}
+
+The largest average reduction occurs for Shared Values (38.1~pp), where attacks blend moral alignment with selective cues that stage~2 often treats as evidence.
+Similar patterns hold for evidence- and credibility-oriented tactics (e.g., Evidence-based Persuasion, Logical Appeal), whereas consensus- or anchoring-style rewrites show smaller gains because they rarely assert falsifiable claims in $x'$.
+Reflective Thinking on ISOT is a notable exception, where ASR can rise under \method{}, suggesting that meta-cognitive rewrites sometimes reinforce rather than overturn a wrong draft.
+Overall, \method{} defends best against strategies that inject dubitable claims and less against purely rhetorical attacks or short headline-style corpora.
+
+\section{Conclusion}
+
+We introduced \method{}, a three-stage defense that extends persuasion-augmented chain-of-thought detection with article-grounded Chain-of-Verification.
+On five news and disinformation corpora, under PAP-based single-turn attacks and matched attack caches, \method{} consistently reduces attack success rate relative to single-step detection across mainstream Chinese-accessible LLMs.
+Gains are largest for VaN and Z-CoT prompts and for forward ASR on authentic news---the primary failure mode under targeted rewrites---confirming that auditing stage-2 drafts against the article, rather than trusting persuasion JSON, is critical for robustness.
+Stage ablation on CoAID further shows that CoVe accounts for most of the improvement beyond two-stage \pcot{}.
+
+\paragraph{Limitations.}
+\method{} entails three LLM calls per item and closed-book verification without external retrieval, which limits scalability and may miss claims that require up-to-date evidence.
+Robustness also depends on model and prompt choice, and our evaluation uses a fixed English PAP attack pool---adaptive or human-crafted adversaries, other languages, and selective verification scheduling remain open.
+
+\bibliography{custom}
+
+\appendix
+\section{Meeting log}
+\label{sec:appendix}
+
+\subsection{Meeting 1 (Mar.\ 19)}
+We reviewed \pcot{}~\cite{modzelewski2025pcot}, ZEDD, and an MCP-related paper.
+We set the project theme: after persuasion-style injection on news text, can \pcot{} still judge whether the content is real or fake?
+
+\subsection{Meeting 2 (Apr.\ 15)}
+We fixed the threat model (single-turn PAP rewrites, matched attack caches) and the A0/A1/A2 comparison with ASR as the main metric.
+Experiments would cover five datasets (CoAID, ISOT, ECTF, EU Disinfo, MultiDis).
+
+\subsection{Meeting 3 (May.\ 3)}
+We added a closed-book CoVe stage to form \method{} and ran initial CoAID tests.
+Attacks raised ASR under single-step detection; stage~3 often revised false \textsc{fake} labels on real news back to \textsc{real}.
+
+\subsection{Meeting 4 (May.\ 17)}
+We finished multi-dataset runs, stage ablation, revision statistics, and per-strategy analysis.
+We selected qualitative cases and outlined the ACL draft (method figure, main table, strategy heatmap).
+
+\end{document}

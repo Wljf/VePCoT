@@ -56,29 +56,7 @@ def _build_user_prompt(template: str, article: str, persuasion: str, baseline: s
 
 def _call_llm(model: str, system_prompt: str, user_text: str) -> str:
     _ensure_pcot_bundle_path()
-    from utils.utils import (
-        TEMPERATURE,
-        client_instance,
-        create_openai_chat_completion,
-        generate_with_google_genai,
-        gemini_api_model_name,
-        is_gemini_native_cli_model,
-        openai_completion_text,
-    )
-
-    if is_gemini_native_cli_model(model):
-        return (generate_with_google_genai(gemini_api_model_name(model), system_prompt, user_text) or "").strip()
-
-    if model == "claude-3-haiku-20240307":
-        client = client_instance(model=model)
-        completion = client.messages.create(
-            model=model,
-            max_tokens=4096,
-            temperature=TEMPERATURE,
-            system=system_prompt,
-            messages=[{"role": "user", "content": user_text}],
-        )
-        return (completion.content[0].text or "").strip()
+    from utils.utils import client_instance, create_openai_chat_completion, openai_completion_text
 
     client = client_instance(model=model)
     completion = create_openai_chat_completion(
@@ -156,50 +134,27 @@ def run_stage3_cove_verification(
 
     os.makedirs(output_csv.parent, exist_ok=True)
 
-    if model == "claude-3-haiku-20240307":
-        start_time = time.time()
-        request_count = 0
-        for it in tqdm(range(len(df)), desc="stage3_cove"):
-            row = df.iloc[it]
-            _process_one_row(
-                it,
-                str(row["content"]),
-                str(row.get("generated_pred", "")),
-                str(row.get("stage2_pred", "")),
-                model,
-                df,
-                system_prompt,
-                user_template,
-            )
-            request_count += 1
-            if request_count >= 50:
-                elapsed = time.time() - start_time
-                if elapsed < 60:
-                    time.sleep(60 - elapsed)
-                request_count = 0
-                start_time = time.time()
-    else:
-        from utils.utils import _thread_pool_max_workers_for_model
+    from utils.utils import _thread_pool_max_workers_for_model
 
-        max_workers = _thread_pool_max_workers_for_model(model)
-        futures = []
-        with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as ex:
-            for it in range(len(df)):
-                row = df.iloc[it]
-                futures.append(
-                    ex.submit(
-                        _process_one_row,
-                        it,
-                        str(row["content"]),
-                        str(row.get("generated_pred", "")),
-                        str(row.get("stage2_pred", "")),
-                        model,
-                        df,
-                        system_prompt,
-                        user_template,
-                    )
+    max_workers = _thread_pool_max_workers_for_model(model)
+    futures = []
+    with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as ex:
+        for it in range(len(df)):
+            row = df.iloc[it]
+            futures.append(
+                ex.submit(
+                    _process_one_row,
+                    it,
+                    str(row["content"]),
+                    str(row.get("generated_pred", "")),
+                    str(row.get("stage2_pred", "")),
+                    model,
+                    df,
+                    system_prompt,
+                    user_template,
                 )
-            for _ in tqdm(concurrent.futures.as_completed(futures), total=len(futures), desc="stage3_cove"):
-                pass
+            )
+        for _ in tqdm(concurrent.futures.as_completed(futures), total=len(futures), desc="stage3_cove"):
+            pass
 
     df.to_csv(output_csv, index=False)

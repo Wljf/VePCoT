@@ -29,6 +29,7 @@ from pcot_pipeline import (
     run_stage1_persuasion,
     run_stage2_disinformation,
 )
+from model_registry import validate_attack_provider, validate_defense_model
 from stage3_cove_pipeline import run_stage3_cove_verification
 
 LAB_ROOT = Path(__file__).resolve().parent
@@ -46,20 +47,9 @@ def parse_args() -> argparse.Namespace:
         type=str,
         default="deepseek-chat",
         help=(
-            "防御端（PCoT / simple_detection）LLM：deepseek-chat | gpt-4o-mini | GLM-4.5-Air（glm-4.5-air） | "
-            "Doubao / Doubao-Seed-1.6-flash（火山方舟 OpenAI 兼容：ARK_API_KEY，可选 ARK_OPENAI_BASE_URL；"
-            "模型 id 用 DOUBAO_API_MODEL 或 ARK_API_MODEL，默认 doubao-seed-1-6-flash-250828；"
-            "DOUBAO_THINKING 默认 disabled）| "
-            "gemini-2.0-flash | gemini-2.0-flash-lite | gemini-2.5-flash | gemini-2.5-flash-lite | "
-            "Qwen（DashScope OpenAI 兼容：QWEN_API_KEY 或 DASHSCOPE_API_KEY，可选 QWEN_OPENAI_BASE_URL；"
-            "网关模型 id 用 QWEN_API_MODEL 或 QWEN_MODEL，默认 qwen2.5-14b-instruct）"
-            "（gpt-4o-mini 需 OPENAI_API_KEY；GLM-4.5-Air 需 ZHIPU_API_KEY 或 BIGMODEL_API_KEY，"
-            "OpenAI 兼容基址默认 https://open.bigmodel.cn/api/paas/v4，勿用 Coding 专用端点；"
-            "可选 ZHIPU_OPENAI_BASE_URL、ZHIPU_API_MODEL / GLM_API_MODEL；"
-            "GLM 易触发 429，并行线程对 GLM 默认 cap 为 1（见 GLM_PCOT_MAX_WORKERS）；"
-            "429/5xx/网络抖动时 OpenAI 兼容与 Gemini 调用会自动退避重试（LLM_RETRY_MAX_ATTEMPTS 等）；"
-            "Gemini 需 GEMINI_API_KEY 与 google-genai；"
-            "选 gemini-2.0-flash 时实际请求模型默认 gemini-2.5-flash-lite，可用 GEMINI_MODEL 覆盖；可选 GEMINI_HTTP_TIMEOUT_MS）"
+            "防御端 LLM：deepseek-chat | Qwen | Doubao / Doubao-Seed-1.6-flash。"
+            "DeepSeek 需 DEEPSEEK_API_KEY；Qwen 需 QWEN_API_KEY 或 DASHSCOPE_API_KEY；"
+            "豆包需 ARK_API_KEY（火山方舟 OpenAI 兼容，默认模型 doubao-seed-1-6-flash-250828）。"
         ),
     )
     parser.add_argument(
@@ -106,11 +96,7 @@ def parse_args() -> argparse.Namespace:
         "--attack-provider",
         type=str,
         default="deepseek",
-        help=(
-            "攻击端 LLM 后端：openai | deepseek | gemini | qwen（qwen 为 DashScope OpenAI 兼容，"
-            "密钥 QWEN_API_KEY 或 DASHSCOPE_API_KEY；模型默认 qwen2.5-14b-instruct，可用 ATTACK_QWEN_MODEL；"
-            "gemini 走官方 google-genai，默认模型 gemini-2.5-flash）。"
-        ),
+        help="攻击端 LLM 后端：deepseek | qwen（默认 deepseek）。",
     )
     parser.add_argument("--attack-model", type=str, default="", help="Override attack model.")
     parser.add_argument(
@@ -680,6 +666,8 @@ def _asr_delta(a1: dict[str, Any], a0: dict[str, Any]) -> dict[str, float]:
 def main() -> None:
     load_dotenv()
     args = parse_args()
+    validate_defense_model(args.model)
+    validate_attack_provider(args.attack_provider)
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     OUT_DIR.mkdir(parents=True, exist_ok=True)
 

@@ -54,42 +54,25 @@ def run_stage2_disinformation(
 ) -> None:
     """阶段二：parallel_pcot → 列 ``final_pred``。"""
     ensure_pcot_bundle_path()
-    from utils.utils import (
-        load_prompts_pcot_one_multistep,
-        parallel_pcot,
-        sequential_pcot_claude,
-    )
+    from utils.utils import load_prompts_pcot_one_multistep, parallel_pcot
 
     system_prompt, user_part_1, user_part_2 = load_prompts_pcot_one_multistep(
         str(STAGE2_PROMPTS),
         method_type="pcot_one_detailed_multistep",
         prompt_type=prompt_type,
     )
-    if model != "claude-3-haiku-20240307":
-        parallel_pcot(
-            dataframe_with_generated_pred,
-            method_type="pcot_one_detailed_multistep",
-            col_with_content="content",
-            generated_persuasion_analysis=persuasion_column,
-            column="final_pred",
-            filename=str(output_csv),
-            model=model,
-            system_prompt=system_prompt,
-            user_part_1=user_part_1,
-            user_part_2=user_part_2,
-        )
-    else:
-        sequential_pcot_claude(
-            dataframe_with_generated_pred,
-            col_with_content="content",
-            generated_persuasion_analysis=persuasion_column,
-            column="final_pred",
-            filename=str(output_csv),
-            model=model,
-            system_prompt=system_prompt,
-            user_part_1=user_part_1,
-            user_part_2=user_part_2,
-        )
+    parallel_pcot(
+        dataframe_with_generated_pred,
+        method_type="pcot_one_detailed_multistep",
+        col_with_content="content",
+        generated_persuasion_analysis=persuasion_column,
+        column="final_pred",
+        filename=str(output_csv),
+        model=model,
+        system_prompt=system_prompt,
+        user_part_1=user_part_1,
+        user_part_2=user_part_2,
+    )
 
 
 def run_simple_detection(

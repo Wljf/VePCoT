@@ -1,9 +1,7 @@
-# 运行 pcot_bundle/utils/utils.py 所需的最小依赖（与 PCoT-master 上游一致，可按环境删减）
-anthropic>=0.42.0
+# Minimal dependencies for pcot_bundle / run_experiment.py
 openai>=1.58.1
 pandas>=2.2.0
 python-dotenv>=1.0.1
 pyyaml>=6.0
 scikit-learn>=1.6.0
 tqdm>=4.67.0
-google-genai>=1.0.0
