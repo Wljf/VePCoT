@@ -1,6 +1,6 @@
 # VePCoT Adversarial Defense Lab
 
-在虚假新闻检测场景下，用 **PAP 说服策略注入** 攻击文本，评估 **PCoT 两阶段检测器**（及 Stage-3 Chain-of-Verification）相对单步 baseline 的鲁棒性。核心指标为 **ASR**（攻击导致的误判率，越低越好）。
+在虚假新闻检测场景下，用 **PAP 说服策略注入** 攻击文本，评估 **VePCoT** 相对单步 baseline 的鲁棒性。核心指标为 **ASR**（攻击导致的误判率，越低越好）。
 
 本仓库仅支持三类防御模型与两类攻击后端：
 
