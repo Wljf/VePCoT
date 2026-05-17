@@ -96,24 +96,6 @@ python run_experiment.py \
 
 ---
 
-## 批量脚本（`scripts/`）
-
-| 脚本 | 模型 |
-|------|------|
-| `run_defspec_a1_a2_all_cached.sh` | DeepSeek，五数据集 DeF_Spec A1/A2+S3 |
-| `run_zcot_a1_a2_all_cached.sh` | DeepSeek，Z-CoT |
-| `run_coaid_deepseek_van_onestep_persuasion_cached.sh` | DeepSeek，Abl-1 one-step |
-| `run_coaid_qwen2514_three_prompts_a1_a2_cached.sh` | Qwen 2.5-14B，CoAID 三 prompt |
-| `run_ectf_qwen2514_three_prompts_a1_a2_cached.sh` | Qwen，ECTF |
-| `run_eudisinfo_isot_multidis_qwen2514_three_prompts_a1_a2_cached.sh` | Qwen，EUDisinfo/ISOT/MultiDis |
-| `run_doubao16flash_coaid_ectf_three_prompts_a1_a2_cached.sh` | 豆包 Seed 1.6-flash |
-| `run_doubao16flash_eudisinfo_isot_three_prompts_a1_a2_cached.sh` | 豆包 |
-| `run_doubao16flash_multidis_three_prompts_a1_a2_cached.sh` | 豆包 |
-| `generate_main_comparison_table.py` | 汇总 `outputs/` → `doc/tables/` |
-| `generate_strategy_heatmap_deepseek_van.py` | 策略热力图 |
-
----
-
 ## 输出
 
 每次运行在 `outputs/<prefix>/` 生成：
@@ -139,8 +121,3 @@ python run_experiment.py \
 --mock-attack / --mock-pcot   干跑
 ```
 
----
-
-## 引用
-
-若使用本代码，请同时引用 PCoT 原论文及本仓库 `doc/paper_acl/` 中的 VePCoT 文稿。
