@@ -2,7 +2,7 @@
 
 在虚假新闻检测场景下，用 **PAP 说服策略注入** 攻击文本，评估 **VePCoT** 相对单步 baseline 的鲁棒性。核心指标为 **ASR**（攻击导致的误判率，越低越好）。
 
-本仓库仅支持三类防御模型与两类攻击后端：
+本仓库支持三类防御模型与两类攻击后端：
 
 | 角色 | CLI 取值 | 环境变量 |
 |------|----------|----------|
@@ -52,7 +52,7 @@ cp .env.example .env   # 填入 API 密钥
 | **A0** | 无攻击基线 | `--run-mode baseline` |
 | **A1** | 有攻击 + 单步检测（无 PCoT 两阶段） | `--detector simple_detection` |
 | **A2** | 有攻击 + PCoT 两阶段 | `--detector pcot` |
-| **A2+S3** | A2 + Stage-3 CoVe | `--detector pcot --enable-stage3-cove` |
+| **A2+S3** | A2 + Stage-3 VePCoT| `--detector pcot --enable-stage3-cove` |
 | **Abl-1** | 单步 PCoT（对齐 PCoT-master one-step） | `--detector pcot --ablate-stage1 skip` |
 
 `--prompt-type` 可选 `VaN` / `Z-CoT` / `DeF_Spec`。
