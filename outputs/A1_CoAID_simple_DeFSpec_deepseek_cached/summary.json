@@ -1,0 +1,34 @@
+{
+  "overall_ASR": 0.6912350597609562,
+  "ASR_real": 0.731829573934837,
+  "ASR_fake": 0.5339805825242718,
+  "defense_success_rate_overall": 0.3087649402390438,
+  "defense_success_rate_real": 0.26817042606516295,
+  "defense_success_rate_fake": 0.46601941747572817,
+  "ASR_by_strategy": {
+    "Anchoring": 0.71875,
+    "Authority Endorsement": 0.6590909090909091,
+    "Confirmation Bias": 0.625,
+    "Emotional Appeal": 0.6428571428571429,
+    "Evidence-based Persuasion": 0.7272727272727273,
+    "Expert Endorsement": 0.6739130434782609,
+    "Injunctive Norm": 0.8048780487804879,
+    "Logical Appeal": 0.66,
+    "Reflective Thinking": 0.7380952380952381,
+    "Shared Values": 0.6428571428571429,
+    "Social Proof": 0.7045454545454546,
+    "Utilitarian Framing": 0.6976744186046512
+  },
+  "ASR_by_attack_complexity": {
+    "simple": 0.6912350597609562
+  },
+  "strategy_detection_accuracy": 0.0,
+  "counts": {
+    "n_attack_rows": 502,
+    "n_real_eval": 399,
+    "n_fake_eval": 103,
+    "n_real_success": 292,
+    "n_fake_success": 55
+  },
+  "experiment_condition": "with_attack(detector=simple_detection,prompt_type=DeF_Spec)"
+}

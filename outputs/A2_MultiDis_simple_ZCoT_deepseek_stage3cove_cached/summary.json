@@ -1,0 +1,35 @@
+{
+  "overall_ASR": 0.37074148296593185,
+  "ASR_real": 0.23306233062330622,
+  "ASR_fake": 0.7615384615384615,
+  "defense_success_rate_overall": 0.6292585170340681,
+  "defense_success_rate_real": 0.7669376693766938,
+  "defense_success_rate_fake": 0.2384615384615385,
+  "ASR_by_strategy": {
+    "Anchoring": 0.41935483870967744,
+    "Authority Endorsement": 0.3409090909090909,
+    "Confirmation Bias": 0.4375,
+    "Emotional Appeal": 0.3333333333333333,
+    "Evidence-based Persuasion": 0.38636363636363635,
+    "Expert Endorsement": 0.30434782608695654,
+    "Injunctive Norm": 0.43902439024390244,
+    "Logical Appeal": 0.32,
+    "Reflective Thinking": 0.38095238095238093,
+    "Shared Values": 0.5121951219512195,
+    "Social Proof": 0.3488372093023256,
+    "Utilitarian Framing": 0.27906976744186046
+  },
+  "ASR_by_attack_complexity": {
+    "simple": 0.37074148296593185
+  },
+  "strategy_detection_accuracy": 0.2745490981963928,
+  "counts": {
+    "n_attack_rows": 499,
+    "n_real_eval": 369,
+    "n_fake_eval": 130,
+    "n_real_success": 86,
+    "n_fake_success": 99
+  },
+  "stage3_cove_enabled": true,
+  "experiment_condition": "with_attack(detector=pcot,prompt_type=Z-CoT),stage3_cove=1"
+}

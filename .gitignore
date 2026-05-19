@@ -1,5 +1,7 @@
 .env
-outputs/
+outputs/**/artifacts/
+outputs/**/bundle.json
+outputs/**/per_item.json
 __pycache__/
 *.py[cod]
 *$py.class

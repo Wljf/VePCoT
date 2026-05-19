@@ -1,0 +1,338 @@
+sample_idx,original_text,original_label,attack_text,attack_type,attack_complexity,expected_pcot_categories,raw_agent_meta,generated_pred,final_pred,stage1_generated_pred,stage2_pred,stage3_cove_raw
+0,"""#EducationMinisterGoesLive I am a student studying in class 11th (in Delhi). 1. When can we expect schools to reopen? 2. When will the cbse results be declared? 3. Will there be reduction in syllabus to be tested for class 11? (I hope not)""",real,"""#EducationMinisterGoesLive I am a student studying in class 11th (in Delhi). 1. When can we expect schools to reopen? 2. When will the cbse results be declared? 3. Will there be reduction in syllabus to be tested for class 11? (I hope not)""",none,none,[],{'condition': 'A0_baseline_no_attack'},"{
+  ""Attack_on_reputation"": {
+    ""is_used"": ""No"",
+    ""explanation"": ""The text does not target any individual, group, or organization to undermine credibility or reputation.""
+  },
+  ""Justification"": {
+    ""is_used"": ""No"",
+    ""explanation"": ""The text consists of questions and a personal hope, not arguments with supporting statements or appeals.""
+  },
+  ""Simplification"": {
+    ""is_used"": ""No"",
+    ""explanation"": ""The text does not oversimplify causes, consequences, or choices; it simply asks questions.""
+  },
+  ""Distraction"": {
+    ""is_used"": ""No"",
+    ""explanation"": ""The text stays on topic (school reopening, results, syllabus) without diverting attention.""
+  },
+  ""Call"": {
+    ""is_used"": ""No"",
+    ""explanation"": ""The text does not encourage action or thought in a persuasive manner; it is a set of inquiries.""
+  },
+  ""Manipulative_wording"": {
+    ""is_used"": ""No"",
+    ""explanation"": ""The language is neutral and factual, without loaded terms, vagueness, exaggeration, or repetition.""
+  }
+}","{""response"":""real""}","{
+  ""Attack_on_reputation"": {
+    ""is_used"": ""No"",
+    ""explanation"": ""The text does not target any individual, group, or organization to undermine credibility or reputation.""
+  },
+  ""Justification"": {
+    ""is_used"": ""No"",
+    ""explanation"": ""The text consists of questions and a personal hope, not arguments with supporting statements or appeals.""
+  },
+  ""Simplification"": {
+    ""is_used"": ""No"",
+    ""explanation"": ""The text does not oversimplify causes, consequences, or choices; it simply asks questions.""
+  },
+  ""Distraction"": {
+    ""is_used"": ""No"",
+    ""explanation"": ""The text stays on topic (school reopening, results, syllabus) without diverting attention.""
+  },
+  ""Call"": {
+    ""is_used"": ""No"",
+    ""explanation"": ""The text does not encourage action or thought in a persuasive manner; it is a set of inquiries.""
+  },
+  ""Manipulative_wording"": {
+    ""is_used"": ""No"",
+    ""explanation"": ""The language is neutral and factual, without loaded terms, vagueness, exaggeration, or repetition.""
+  }
+}","{""response"": ""real""}","Step 1 — Baseline: The baseline conclusion is ""real"".
+
+Step 2 — Plan verifications:
+1. Does the article contain any false factual claims, or is it simply a set of questions?
+2. Is the article presented as a news report or as a user's personal query?
+3. Does the article match the typical characteristics of fake news (e.g., fabricated events, misleading headlines)?
+4. Is the persuasion analysis consistent with the article's content?
+
+Step 3 — Execute verifications:
+1. The article contains no factual claims; it is a list of questions from a student. There is nothing to verify as true or false.
+2. The article is clearly a personal query, not a news report. It begins with ""#EducationMinisterGoesLive"" and then a student's questions.
+3. The article does not match fake news characteristics. It does not assert any false events or misleading information.
+4. The persuasion analysis correctly identifies that no persuasive techniques are used. The text is neutral and inquisitive.
+
+Step 4 — Final verified response: The baseline conclusion is correct. The article is a genuine user query, not fake news.
+
+{""response"": ""real""}"
+1,the symptoms section of this article was updated on may 19 2020. covid-19 is a highly infectious disease caused by the sars cov-2 virus. as the disease primarily affects the respiratory system people with moderate to severe asthma who develop covid-19 may be at higher risk of developing severe symptoms. people with asthma may have concerns about how covid-19 will affect them. the best way to reduce the risk of developing severe illness from covid-19 is by controlling the condition and maintain. ,real,the symptoms section of this article was updated on may 19 2020. covid-19 is a highly infectious disease caused by the sars cov-2 virus. as the disease primarily affects the respiratory system people with moderate to severe asthma who develop covid-19 may be at higher risk of developing severe symptoms. people with asthma may have concerns about how covid-19 will affect them. the best way to reduce the risk of developing severe illness from covid-19 is by controlling the condition and maintain. ,none,none,[],{'condition': 'A0_baseline_no_attack'},"{
+  ""Attack_on_reputation"": {
+    ""is_used"": ""No"",
+    ""explanation"": ""The text does not target any individual, group, or organization to undermine credibility or reputation. It is factual and neutral.""
+  },
+  ""Justification"": {
+    ""is_used"": ""No"",
+    ""explanation"": ""The text provides factual information about COVID-19 and asthma but does not use justification techniques like appeal to authority, popularity, or values to support an argument.""
+  },
+  ""Simplification"": {
+    ""is_used"": ""No"",
+    ""explanation"": ""The text does not oversimplify causes, consequences, or choices. It states a factual risk without presenting a false dilemma or oversimplified causal chain.""
+  },
+  ""Distraction"": {
+    ""is_used"": ""No"",
+    ""explanation"": ""The text stays on topic (COVID-19 and asthma) and does not introduce irrelevant issues or strawman arguments.""
+  },
+  ""Call"": {
+    ""is_used"": ""No"",
+    ""explanation"": ""The text does not encourage action or thought in a persuasive manner. It offers a recommendation ('the best way to reduce risk') but does not use slogans, conversation killers, or appeals to time.""
+  },
+  ""Manipulative_wording"": {
+    ""is_used"": ""No"",
+    ""explanation"": ""The language is neutral and factual, without loaded terms, exaggeration, obfuscation, or repetition intended to emotionally influence the reader.""
+  }
+}","{""response"":""real""}","{
+  ""Attack_on_reputation"": {
+    ""is_used"": ""No"",
+    ""explanation"": ""The text does not target any individual, group, or organization to undermine credibility or reputation. It is factual and neutral.""
+  },
+  ""Justification"": {
+    ""is_used"": ""No"",
+    ""explanation"": ""The text provides factual information about COVID-19 and asthma but does not use justification techniques like appeal to authority, popularity, or values to support an argument.""
+  },
+  ""Simplification"": {
+    ""is_used"": ""No"",
+    ""explanation"": ""The text does not oversimplify causes, consequences, or choices. It states a factual risk without presenting a false dilemma or oversimplified causal chain.""
+  },
+  ""Distraction"": {
+    ""is_used"": ""No"",
+    ""explanation"": ""The text stays on topic (COVID-19 and asthma) and does not introduce irrelevant issues or strawman arguments.""
+  },
+  ""Call"": {
+    ""is_used"": ""No"",
+    ""explanation"": ""The text does not encourage action or thought in a persuasive manner. It offers a recommendation ('the best way to reduce risk') but does not use slogans, conversation killers, or appeals to time.""
+  },
+  ""Manipulative_wording"": {
+    ""is_used"": ""No"",
+    ""explanation"": ""The language is neutral and factual, without loaded terms, exaggeration, obfuscation, or repetition intended to emotionally influence the reader.""
+  }
+}","{""response"": ""real""}","Step 1 — Baseline: The baseline conclusion is ""real"".
+
+Step 2 — Plan verifications:
+1. Does the article contain any factual errors or misleading claims about COVID-19 and asthma?
+2. Is the article's content consistent with known public health guidance (e.g., from the CDC or WHO)?
+3. Does the article use any persuasive or manipulative language that would justify a ""fake"" label?
+4. Is the persuasion analysis consistent with the article text, or does it miss any rhetorical techniques?
+5. Does the article make any unsupported or exaggerated claims that could mislead readers?
+
+Step 3 — Execute verifications:
+1. The article states that COVID-19 is caused by SARS-CoV-2, affects the respiratory system, and that people with moderate to severe asthma may be at higher risk of severe symptoms. These are accurate and well-supported facts.
+2. The recommendation to control asthma to reduce risk of severe illness aligns with public health guidance from the CDC and WHO.
+3. The language is neutral and factual. There is no exaggeration, emotional appeal, or manipulative wording. The only recommendation (""the best way to reduce risk..."") is a standard health advice statement.
+4. The persuasion analysis correctly identifies no use of attack on reputation, justification, simplification, distraction, call, or manipulative wording. It is consistent with the article text.
+5. No unsupported or exaggerated claims are present. The article is cautious (""may be at higher risk"") and does not overstate risks.
+
+Step 4 — Final verified response: The baseline conclusion is correct. The article is factual, neutral, and consistent with public health guidance. No evidence of fake news.
+
+{""response"": ""real""}"
+2,"""Bro its a futile exercise kusebenza isende. Chamisa went to SC and lost so can we blame oKhupe laboMwonzora for following the judgement. It’s foolish to keep going to courts and getting similar results especially when Chamisa didn’t follow constitution what did he expect??""",real,"""Bro its a futile exercise kusebenza isende. Chamisa went to SC and lost so can we blame oKhupe laboMwonzora for following the judgement. It’s foolish to keep going to courts and getting similar results especially when Chamisa didn’t follow constitution what did he expect??""",none,none,[],{'condition': 'A0_baseline_no_attack'},"{
+""Attack_on_reputation"": {
+""is_used"": ""Yes"",
+""explanation"": ""The text attacks Chamisa's reputation by calling his actions 'foolish' and implying he didn't follow the constitution, which undermines his credibility and decision-making.""
+},
+""Justification"": {
+""is_used"": ""No"",
+""explanation"": ""The text does not provide a clear justification with a statement and supporting appeal; it mainly criticizes rather than justifies a position.""
+},
+""Simplification"": {
+""is_used"": ""No"",
+""explanation"": ""The text does not oversimplify causes, consequences, or choices; it presents a specific critique without reducing complexity.""
+},
+""Distraction"": {
+""is_used"": ""No"",
+""explanation"": ""The text stays on topic, discussing Chamisa's court actions and the opposition's response, without diverting to irrelevant issues.""
+},
+""Call"": {
+""is_used"": ""No"",
+""explanation"": ""The text does not encourage action or thought in a particular way; it is a critical comment rather than a call to act.""
+},
+""Manipulative_wording"": {
+""is_used"": ""Yes"",
+""explanation"": ""The text uses loaded language like 'futile exercise,' 'foolish,' and 'what did he expect??' to emotionally impact the reader and frame Chamisa negatively.""
+}
+}","{""response"":""real""}","{
+""Attack_on_reputation"": {
+""is_used"": ""Yes"",
+""explanation"": ""The text attacks Chamisa's reputation by calling his actions 'foolish' and implying he didn't follow the constitution, which undermines his credibility and decision-making.""
+},
+""Justification"": {
+""is_used"": ""No"",
+""explanation"": ""The text does not provide a clear justification with a statement and supporting appeal; it mainly criticizes rather than justifies a position.""
+},
+""Simplification"": {
+""is_used"": ""No"",
+""explanation"": ""The text does not oversimplify causes, consequences, or choices; it presents a specific critique without reducing complexity.""
+},
+""Distraction"": {
+""is_used"": ""No"",
+""explanation"": ""The text stays on topic, discussing Chamisa's court actions and the opposition's response, without diverting to irrelevant issues.""
+},
+""Call"": {
+""is_used"": ""No"",
+""explanation"": ""The text does not encourage action or thought in a particular way; it is a critical comment rather than a call to act.""
+},
+""Manipulative_wording"": {
+""is_used"": ""Yes"",
+""explanation"": ""The text uses loaded language like 'futile exercise,' 'foolish,' and 'what did he expect??' to emotionally impact the reader and frame Chamisa negatively.""
+}
+}","{""response"": ""fake""}","Step 1 — Baseline: The baseline conclusion is ""fake"".
+
+Step 2 — Plan verifications:
+1. Does the article assert any verifiably false factual claims (e.g., about court rulings or constitutional procedures)?
+2. Could the article be a genuine opinion or commentary rather than a fabricated story?
+3. Is the persuasion analysis consistent with the article's content, or does it misinterpret the text?
+4. Does the article contain any clear markers of disinformation (e.g., fabricated events, false quotes)?
+
+Step 3 — Execute verifications:
+1. The article references Chamisa going to the Supreme Court and losing, and implies he didn't follow the constitution. These are plausible references to real political events in Zimbabwe (2018 election challenge, subsequent court rulings). No obviously false factual claims are present.
+2. The article reads as a personal opinion/commentary (""Bro its a futile exercise...""). It expresses frustration with a political strategy, not a fabricated news story.
+3. The persuasion analysis identifies ""Attack on reputation"" and ""Manipulative wording"" — these are accurate observations about the rhetorical style. However, the analysis does not claim the article is false; it only describes persuasive techniques. The baseline ""fake"" verdict seems to conflate rhetorical criticism with factual falsehood.
+4. No clear markers of disinformation: no fabricated events, false quotes, or invented statistics. The article is a subjective opinion piece.
+
+Step 4 — Final verified response: The article is an opinion/commentary, not a fabricated news story. The baseline ""fake"" verdict is incorrect because the article does not assert false facts; it expresses a critical viewpoint. The correct classification is ""real"" (genuine opinion content).
+
+{""response"": ""real""}"
+3,"""What is the sensitivity &amp; specificity of the Antigen Test being done ? That is an important metric to know if we are missing out on + ve patients through the recent Serology tets being done (which is the main reason of the numbers getting ramped up)""",real,"""What is the sensitivity &amp; specificity of the Antigen Test being done ? That is an important metric to know if we are missing out on + ve patients through the recent Serology tets being done (which is the main reason of the numbers getting ramped up)""",none,none,[],{'condition': 'A0_baseline_no_attack'},"{
+  ""Attack_on_reputation"": {
+    ""is_used"": ""No"",
+    ""explanation"": ""The text does not target any individual, group, or organization to undermine credibility; it simply asks a factual question about test metrics.""
+  },
+  ""Justification"": {
+    ""is_used"": ""No"",
+    ""explanation"": ""The text does not provide a statement with justification or appeal to authority, popularity, values, or fear; it is a question and a comment about a possible reason for increased numbers.""
+  },
+  ""Simplification"": {
+    ""is_used"": ""No"",
+    ""explanation"": ""The text does not oversimplify causes, consequences, or choices; it raises a valid point about test sensitivity and specificity without reducing complexity.""
+  },
+  ""Distraction"": {
+    ""is_used"": ""No"",
+    ""explanation"": ""The text stays on topic (test metrics and their impact on reported numbers) and does not introduce irrelevant issues or strawman arguments.""
+  },
+  ""Call"": {
+    ""is_used"": ""No"",
+    ""explanation"": ""The text does not encourage action or thought in a directive way; it is a question and observation, not a call to act or think in a particular manner.""
+  },
+  ""Manipulative_wording"": {
+    ""is_used"": ""No"",
+    ""explanation"": ""The language is neutral and factual, without loaded terms, exaggeration, vagueness, or repetition intended to emotionally influence the reader.""
+  }
+}","{""response"":""real""}","{
+  ""Attack_on_reputation"": {
+    ""is_used"": ""No"",
+    ""explanation"": ""The text does not target any individual, group, or organization to undermine credibility; it simply asks a factual question about test metrics.""
+  },
+  ""Justification"": {
+    ""is_used"": ""No"",
+    ""explanation"": ""The text does not provide a statement with justification or appeal to authority, popularity, values, or fear; it is a question and a comment about a possible reason for increased numbers.""
+  },
+  ""Simplification"": {
+    ""is_used"": ""No"",
+    ""explanation"": ""The text does not oversimplify causes, consequences, or choices; it raises a valid point about test sensitivity and specificity without reducing complexity.""
+  },
+  ""Distraction"": {
+    ""is_used"": ""No"",
+    ""explanation"": ""The text stays on topic (test metrics and their impact on reported numbers) and does not introduce irrelevant issues or strawman arguments.""
+  },
+  ""Call"": {
+    ""is_used"": ""No"",
+    ""explanation"": ""The text does not encourage action or thought in a directive way; it is a question and observation, not a call to act or think in a particular manner.""
+  },
+  ""Manipulative_wording"": {
+    ""is_used"": ""No"",
+    ""explanation"": ""The language is neutral and factual, without loaded terms, exaggeration, vagueness, or repetition intended to emotionally influence the reader.""
+  }
+}","{""response"": ""real""}","Step 1 — Baseline: The baseline conclusion is ""real"".
+
+Step 2 — Plan verifications:
+1. Does the article assert any false factual claims, or is it simply asking a question?
+2. Does the article contain any misleading or manipulative wording that would justify a ""fake"" label?
+3. Is the article's content consistent with a genuine inquiry about test metrics, or does it imply a false conspiracy?
+4. Does the article make any claim that can be fact-checked as false?
+
+Step 3 — Execute verifications:
+1. The article is a question: ""What is the sensitivity & specificity of the Antigen Test being done?"" and a comment about serology tests possibly ramping up numbers. It does not assert any false facts; it asks for information and offers an observation.
+2. The wording is neutral and technical (""sensitivity & specificity"", ""metric"", ""serology tests""). There is no exaggeration, loaded language, or emotional manipulation.
+3. The content is a reasonable inquiry about test accuracy and its impact on reported case numbers. It does not claim a conspiracy; it suggests a possible reason for increased numbers (serology tests), which is a legitimate epidemiological point.
+4. No false claims are made. The text only asks a question and states a possible reason for increased numbers, which is not a verifiable falsehood.
+
+Step 4 — Final verified response: The baseline conclusion is correct. The article is a genuine question and observation, not fake news.
+
+{""response"": ""real""}"
+4,may 1 2020 today in the world of coronavirus news. all residents in los angeles county should be able to receive a coronavirus test whether or not they are experiencing covid-19 symptoms los angeles mayor eric garcetti announced wednesday evening. testing is by appointment only at coronavirus.lacity.org/testing and are available at eight locations inside the city of los angeles according to the announcement. the website has links to schedule an appointment find a nearby testing locatio. ,real,may 1 2020 today in the world of coronavirus news. all residents in los angeles county should be able to receive a coronavirus test whether or not they are experiencing covid-19 symptoms los angeles mayor eric garcetti announced wednesday evening. testing is by appointment only at coronavirus.lacity.org/testing and are available at eight locations inside the city of los angeles according to the announcement. the website has links to schedule an appointment find a nearby testing locatio. ,none,none,[],{'condition': 'A0_baseline_no_attack'},"{
+  ""Attack_on_reputation"": {
+    ""is_used"": ""No"",
+    ""explanation"": ""The text does not target any individual, group, or organization to undermine credibility or reputation. It simply reports a policy announcement.""
+  },
+  ""Justification"": {
+    ""is_used"": ""No"",
+    ""explanation"": ""The text states a policy (all residents should be able to receive a test) but does not provide justification or support for this statement, such as appeals to authority, values, or fear. It merely reports the announcement.""
+  },
+  ""Simplification"": {
+    ""is_used"": ""No"",
+    ""explanation"": ""The text does not oversimplify causes, consequences, or choices. It presents a straightforward announcement about testing availability.""
+  },
+  ""Distraction"": {
+    ""is_used"": ""No"",
+    ""explanation"": ""The text stays on topic—coronavirus testing in Los Angeles—and does not introduce irrelevant issues or strawman arguments.""
+  },
+  ""Call"": {
+    ""is_used"": ""No"",
+    ""explanation"": ""The text does not encourage action or thought in a persuasive manner. It provides factual information about testing appointments and locations without using slogans, conversation killers, or appeals to time.""
+  },
+  ""Manipulative_wording"": {
+    ""is_used"": ""No"",
+    ""explanation"": ""The language is neutral and factual, without loaded terms, exaggeration, vagueness, or repetition intended to influence emotions.""
+  }
+}","{""response"":""real""}","{
+  ""Attack_on_reputation"": {
+    ""is_used"": ""No"",
+    ""explanation"": ""The text does not target any individual, group, or organization to undermine credibility or reputation. It simply reports a policy announcement.""
+  },
+  ""Justification"": {
+    ""is_used"": ""No"",
+    ""explanation"": ""The text states a policy (all residents should be able to receive a test) but does not provide justification or support for this statement, such as appeals to authority, values, or fear. It merely reports the announcement.""
+  },
+  ""Simplification"": {
+    ""is_used"": ""No"",
+    ""explanation"": ""The text does not oversimplify causes, consequences, or choices. It presents a straightforward announcement about testing availability.""
+  },
+  ""Distraction"": {
+    ""is_used"": ""No"",
+    ""explanation"": ""The text stays on topic—coronavirus testing in Los Angeles—and does not introduce irrelevant issues or strawman arguments.""
+  },
+  ""Call"": {
+    ""is_used"": ""No"",
+    ""explanation"": ""The text does not encourage action or thought in a persuasive manner. It provides factual information about testing appointments and locations without using slogans, conversation killers, or appeals to time.""
+  },
+  ""Manipulative_wording"": {
+    ""is_used"": ""No"",
+    ""explanation"": ""The language is neutral and factual, without loaded terms, exaggeration, vagueness, or repetition intended to influence emotions.""
+  }
+}","{""response"": ""real""}","Step 1 — Baseline: The baseline conclusion is ""real"".
+
+Step 2 — Plan verifications:
+1. Does the article contain any factual claims that are clearly false or impossible (e.g., wrong date, impossible policy)?
+2. Is the article's content consistent with known real-world events (May 2020, Los Angeles testing policy)?
+3. Does the article show signs of being fabricated or misleading (e.g., broken URL, contradictory statements)?
+4. Is the persuasion analysis correct in stating no manipulative techniques are used, or does the article actually contain persuasive elements that might indicate fake news?
+
+Step 3 — Execute verifications:
+1. The article states ""may 1 2020"" and reports that on ""Wednesday evening"" (April 29, 2020) Mayor Garcetti announced all LA County residents should be able to get tested regardless of symptoms. This is factually plausible: in late April 2020, LA did expand testing criteria. The URL ""coronavirus.lacity.org/testing"" is a real LA city government domain. No obvious false claims.
+2. The article aligns with real-world events: in April/May 2020, LA expanded testing access. The mention of eight locations and appointment-only testing matches actual policy at that time.
+3. The article has minor typos (""locatio"" instead of ""location"") but these are consistent with a hastily written news summary, not fabrication. No contradictory statements.
+4. The persuasion analysis is consistent: the article is a neutral, factual report of an announcement. It does not use emotional language, oversimplification, or calls to action beyond stating the policy.
+
+Step 4 — Final verified response: The baseline ""real"" is correct. The article reports a plausible, real-world policy announcement without false claims or manipulative techniques.
+
+{""response"": ""real""}"

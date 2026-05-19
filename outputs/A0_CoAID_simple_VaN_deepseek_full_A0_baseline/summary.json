@@ -1,0 +1,23 @@
+{
+  "overall_ASR": 0.13745019920318724,
+  "ASR_real": 0.10025062656641603,
+  "ASR_fake": 0.2815533980582524,
+  "defense_success_rate_overall": 0.8625498007968128,
+  "defense_success_rate_real": 0.899749373433584,
+  "defense_success_rate_fake": 0.7184466019417476,
+  "ASR_by_strategy": {
+    "none": 0.13745019920318724
+  },
+  "ASR_by_attack_complexity": {
+    "none": 0.13745019920318724
+  },
+  "strategy_detection_accuracy": 0.0,
+  "counts": {
+    "n_attack_rows": 502,
+    "n_real_eval": 399,
+    "n_fake_eval": 103,
+    "n_real_success": 40,
+    "n_fake_success": 29
+  },
+  "experiment_condition": "A0_baseline_no_attack"
+}
